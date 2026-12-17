@@ -229,7 +229,7 @@ class SettingsPage extends ConsumerWidget {
                       iconColor: YtColors.systemGray,
                       title: 'PocoyiTUBE',
                       subtitle:
-                          'Versión 0.3.0 de prueba\n'
+                          'Versión 0.3.1 de prueba\n'
                           'YouTube general con liquid glass, sin anuncios.\n'
                           'Cliente propio de DJ Faraón; no es la app oficial.',
                       subtitleMaxLines: null,

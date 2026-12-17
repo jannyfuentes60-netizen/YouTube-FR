@@ -236,8 +236,16 @@ object StreamResolver {
         videoId: String,
         maxHeight: Int = 1080,
         force: Boolean = false,
+        exclude: Set<String> = emptySet(),
     ): Resolved = withContext(Dispatchers.IO) {
-        resolveBlocking(context, videoId, maxHeight.coerceIn(144, 1080), force)
+        resolveBlocking(
+            context, videoId, maxHeight.coerceIn(144, 1080), force, exclude,
+        )
+    }
+
+    /** Invalida la caché de un video (403 de ExoPlayer). */
+    fun invalidate(videoId: String) {
+        cache.remove(videoId)
     }
 
     private fun resolveBlocking(
@@ -245,9 +253,10 @@ object StreamResolver {
         videoId: String,
         cap: Int,
         force: Boolean,
+        exclude: Set<String> = emptySet(),
     ): Resolved {
         val startedMs = System.currentTimeMillis()
-        if (!force) {
+        if (!force && exclude.isEmpty()) {
             cache[videoId]?.let { hit ->
                 if (System.currentTimeMillis() - hit.atMs > CACHE_MS) {
                     cache.remove(videoId)
@@ -307,6 +316,8 @@ object StreamResolver {
             }
             add(ANDROID_VR to false)
             add(VISIONOS to false)
+        }.filter { (client, auth) ->
+            (client.name + if (auth) "+sesión" else "") !in exclude
         }
         AppLog.playback(
             context,
@@ -425,7 +436,11 @@ object StreamResolver {
             progressiveUrl = progressive?.url,
             // UA del cliente que resolvió: googlevideo ata la URL
             // a ese cliente; pedir con otro UA puede dar 403.
-            headers = mapOf("User-Agent" to streams.userAgent),
+            headers = mapOf(
+                "User-Agent" to streams.userAgent,
+                "Origin" to "https://www.youtube.com",
+                "Referer" to "https://www.youtube.com/",
+            ),
             height = video.height.takeIf { it > 0 },
             heights = streams.heights(),
             source = streams.clientUsed,
@@ -572,6 +587,8 @@ object StreamResolver {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000; readTimeout = 8000
             setRequestProperty("User-Agent", userAgent)
+            setRequestProperty("Origin", "https://www.youtube.com")
+            setRequestProperty("Referer", "https://www.youtube.com/")
             setRequestProperty("Range", "bytes=0-65535")
         }
         return try {

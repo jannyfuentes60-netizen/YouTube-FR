@@ -11,13 +11,21 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import djfaraon.pocoyitube.AppLog
 import djfaraon.pocoyitube.engine.StreamResolver
 import io.flutter.plugin.common.EventChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Reproductor único de la app (ExoPlayer). Video y audio adaptativos
@@ -62,6 +70,13 @@ object PlayerEngine {
         private set
     var backgroundEnabled: Boolean = true
 
+    // Auto-reintento 403: clientes ya probados para el video
+    // actual y parámetros para re-resolver sin que él pique nada.
+    private val triedSources = mutableSetOf<String>()
+    private var retrying = false
+    private var lastLoop = false
+    private var lastCap = 1080
+
     fun player(context: Context): ExoPlayer {
         appContext = context.applicationContext
         player?.let { return it }
@@ -100,8 +115,59 @@ object PlayerEngine {
                     "${cause.javaClass.simpleName} " +
                     cause.message.orEmpty()
                         .replace(Regex("https?://\\S+"), "<url>")
+                AppLog.playback(
+                    context,
+                    "player $currentVideoId ERROR $detail " +
+                        "vía $currentSource itags=" +
+                        "$currentVideoItag/$currentAudioItag " +
+                        "headers=UA+Origin+Referer rangos=1MB",
+                )
+                val httpCode = Regex("Response code: (\\d+)")
+                    .find(detail)?.groupValues?.get(1)?.toIntOrNull()
+                val videoId = currentVideoId
+                if (videoId != null && !retrying &&
+                    (httpCode != null ||
+                        error.errorCode ==
+                        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+                ) {
+                    retrying = true
+                    currentSource?.let { triedSources += it }
+                    StreamResolver.invalidate(videoId)
+                    val position = created.currentPosition
+                    AppLog.playback(
+                        context,
+                        "player $videoId HTTP $httpCode: reintento " +
+                            "automático siguiente cliente, excluidos=" +
+                            "$triedSources pos=${position}ms",
+                    )
+                    CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            val resolved = StreamResolver.resolve(
+                                context, videoId, lastCap,
+                                force = true, exclude = triedSources.toSet(),
+                            )
+                            retrying = false
+                            play(
+                                context, resolved, currentTitle,
+                                currentAuthor, currentThumbnail,
+                                position, lastLoop,
+                            )
+                        } catch (e: Exception) {
+                            retrying = false
+                            lastError =
+                                "Este video no se pudo reproducir. " +
+                                    "$detail · Reintentos: ${e.message}"
+                            AppLog.playback(
+                                context,
+                                "player $videoId reintentos agotados: " +
+                                    "${e.message}",
+                            )
+                            emitState()
+                        }
+                    }
+                    return
+                }
                 lastError = "Este video no se pudo reproducir. $detail"
-                AppLog.playback(context, "player $currentVideoId ERROR $detail")
                 AppLog.logAction(context, "player ERROR: $detail")
                 emitState()
             }
@@ -120,6 +186,10 @@ object PlayerEngine {
         loop: Boolean = false,
     ) {
         val exo = player(context)
+        if (currentVideoId != resolved.videoId) triedSources.clear()
+        triedSources += resolved.source
+        lastLoop = loop
+        lastCap = resolved.height ?: 1080
         currentVideoId = resolved.videoId
         currentTitle = title ?: resolved.title
         currentAuthor = author ?: resolved.author
@@ -141,7 +211,9 @@ object PlayerEngine {
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
-        val sourceFactory = ProgressiveMediaSource.Factory(httpFactory)
+        val sourceFactory = ProgressiveMediaSource.Factory(
+            DataSource.Factory { ChunkedHttpDataSource(httpFactory) }
+        )
         val metadata = MediaMetadata.Builder()
             .setTitle(currentTitle)
             .setArtist(currentAuthor)
@@ -196,6 +268,7 @@ object PlayerEngine {
             "play ${resolved.videoId} ${resolved.height}p " +
                 "video itag=${resolved.videoItag ?: resolved.progressiveItag} " +
                 "audio itag=${resolved.audioItag} vía ${resolved.source} " +
+                "headers=${resolved.headers.keys} rangos=1MB " +
                 "loop=$loop desde=${startPositionMs}ms",
         )
         if (backgroundEnabled) startService(context)
@@ -307,5 +380,140 @@ object PlayerEngine {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             runCatching { sink.success(state) }
         }
+    }
+}
+
+/**
+ * Causa confirmada en vivo 2026-12-17 (0.3.0, 403 en el A07):
+ * googlevideo rechaza Range abierto (bytes=0-) y sin Range con
+ * 403; Range cerrado acotado da 206. La sonda del resolver usa
+ * rango cerrado y pasaba, pero ExoPlayer pide abierto y recibía
+ * 403. Igual que PocoyiTUBE Music: cada lectura larga se parte
+ * en rangos cerrados de 1 MB y se encadenan sin que el extractor
+ * note el corte. Headers UA+Origin+Referer del cliente que
+ * resolvió van en el factory delegado.
+ */
+@OptIn(UnstableApi::class)
+private class ChunkedHttpDataSource(
+    private val httpFactory: DefaultHttpDataSource.Factory,
+) : DataSource {
+    private var delegate: HttpDataSource? = null
+    private var originalSpec: DataSpec? = null
+    private var openedUri: android.net.Uri? = null
+    private var chunked = false
+    private var specRemaining = C.LENGTH_UNSET.toLong()
+    private var specOffset = 0L
+    private var chunkRemaining = 0L
+    private var chunkRead = 0L
+    private val pendingListeners = mutableListOf<TransferListener>()
+
+    private fun openChunk(): Long {
+        val spec = originalSpec ?: return C.LENGTH_UNSET.toLong()
+        val chunkLength = when {
+            !chunked -> specRemaining
+            specRemaining == C.LENGTH_UNSET.toLong() -> CHUNK_BYTES
+            else -> minOf(CHUNK_BYTES, specRemaining)
+        }
+        val subSpec = DataSpec.Builder()
+            .setUri(spec.uri)
+            .setHttpRequestHeaders(spec.httpRequestHeaders)
+            .setPosition(spec.position + specOffset)
+            .setLength(chunkLength)
+            .setKey(spec.key)
+            .setFlags(spec.flags)
+            .setCustomData(spec.customData)
+            .build()
+        val created = httpFactory.createDataSource()
+        pendingListeners.forEach { created.addTransferListener(it) }
+        delegate = created
+        val result = try {
+            created.open(subSpec)
+        } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            if (specOffset > 0 && e.responseCode == 416) {
+                chunkRemaining = 0L
+                return 0L
+            }
+            throw e
+        }
+        chunkRead = 0L
+        chunkRemaining = when {
+            result != C.LENGTH_UNSET.toLong() -> result
+            chunkLength != C.LENGTH_UNSET.toLong() -> chunkLength
+            else -> Long.MAX_VALUE
+        }
+        return result
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        originalSpec = dataSpec
+        openedUri = dataSpec.uri
+        specOffset = 0L
+        specRemaining = dataSpec.length
+        val host = dataSpec.uri.host.orEmpty()
+        chunked = host.endsWith("googlevideo.com") &&
+            (dataSpec.length == C.LENGTH_UNSET.toLong() ||
+                dataSpec.length > CHUNK_BYTES)
+        val result = openChunk()
+        if (!chunked) return result
+        if (dataSpec.length != C.LENGTH_UNSET.toLong()) return dataSpec.length
+        val contentRange = delegate?.responseHeaders
+            ?.entries?.firstOrNull { it.key.equals("Content-Range", true) }
+            ?.value?.firstOrNull()
+        val total = contentRange?.substringAfterLast('/')?.toLongOrNull()
+        return if (total != null && total > dataSpec.position) {
+            total - dataSpec.position
+        } else {
+            C.LENGTH_UNSET.toLong()
+        }
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        while (true) {
+            if (chunkRemaining <= 0L) {
+                if (specRemaining == 0L) return C.RESULT_END_OF_INPUT
+                specOffset += chunkRead
+                if (specRemaining != C.LENGTH_UNSET.toLong()) {
+                    specRemaining -= chunkRead
+                    if (specRemaining <= 0L) return C.RESULT_END_OF_INPUT
+                }
+                runCatching { delegate?.close() }
+                delegate = null
+                if (openChunk() == 0L) return C.RESULT_END_OF_INPUT
+                continue
+            }
+            val toRead = minOf(length.toLong(), chunkRemaining)
+                .coerceAtLeast(1L).toInt()
+            val n = delegate?.read(buffer, offset, toRead) ?: -1
+            if (n == C.RESULT_END_OF_INPUT) {
+                chunkRemaining = 0L
+                continue
+            }
+            if (n > 0) {
+                chunkRemaining -= n
+                chunkRead += n
+            }
+            return n
+        }
+    }
+
+    override fun getUri(): android.net.Uri? = openedUri
+
+    override fun getResponseHeaders(): Map<String, List<String>> =
+        delegate?.responseHeaders ?: emptyMap()
+
+    override fun close() {
+        delegate?.close()
+        delegate = null
+        openedUri = null
+        originalSpec = null
+    }
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        pendingListeners += transferListener
+        delegate?.addTransferListener(transferListener)
+    }
+
+    companion object {
+        private const val CHUNK_BYTES = 1024L * 1024L
     }
 }
