@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modify this file to customize your launch splash screen -->
+<!-- Splash nativo antes del primer frame de Flutter: fondo exacto
+     de YouTube claro (#FFFFFF) con el icono al centro, para que no
+     haya flash ni pantalla trabada al abrir. En cuanto
+     Flutter pinta, entra la pantalla de carga con mensajes. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="?android:colorBackground" />
-
-    <!-- You can insert your own image assets here -->
-    <!-- <item>
+    <item android:drawable="#FFFFFF" />
+    <item
+        android:width="96dp"
+        android:height="96dp"
+        android:gravity="center">
         <bitmap
             android:gravity="center"
-            android:src="@mipmap/launch_image" />
-    </item> -->
+            android:src="@mipmap/ic_launcher" />
+    </item>
 </layer-list>

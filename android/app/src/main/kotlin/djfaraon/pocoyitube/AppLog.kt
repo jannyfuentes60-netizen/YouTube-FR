@@ -45,10 +45,12 @@ object AppLog {
     const val LOG_DIR_NAME = "PocoyiTUBE"
     const val ACTION_LOG_NAME = "last_action.log"
     const val CRASH_LOG_NAME = "crash.log"
+    const val PLAYBACK_LOG_NAME = "pocoyitube-playback.log"
 
     /** Rutas exactas para el usuario (carpeta pública Descargas). */
     const val ACTION_LOG_PATH = "Descargas/PocoyiTUBE/last_action.log"
     const val CRASH_LOG_PATH = "Descargas/PocoyiTUBE/crash.log"
+    const val PLAYBACK_LOG_PATH = "Descargas/PocoyiTUBE/pocoyitube-playback.log"
 
     /** Espejos a archivo plano (v1.12.0 fix4): Android/data/<package>/files/. */
     const val PLAIN_ACTION_LOG_NAME = "action_plain.log"
@@ -67,11 +69,13 @@ object AppLog {
 
     private val lock = Any()
 
-    @Volatile
-    private var actionUri: Uri? = null
+    /** Uri de MediaStore ya resuelta por archivo (evita re-consultar). */
+    private val mediaUris = mutableMapOf<String, Uri>()
 
-    @Volatile
-    private var crashUri: Uri? = null
+    /** Líneas del log de reproducción en memoria (tope 120). */
+    private val playbackLines = mutableListOf<String>()
+
+    private val urlRegex = Regex("https?://\\S+")
 
     /** Una línea con fecha/hora en last_action.log. Llamar ANTES de la acción. */
     fun logAction(context: Context, message: String) {
@@ -101,6 +105,106 @@ object AppLog {
      */
     fun startupLog(context: Context, line: String) {
         appendPlain(context, STARTUP_LOG_NAME, "${timestamp()} $line\n")
+    }
+
+    /**
+     * Log de reproducción en Descargas/PocoyiTUBE/pocoyitube-playback.log
+     * (+ espejo plano en Android/data/<package>/files/): cada resolve
+     * (videoId, sesión sí/no, resultado por cliente con status/reason,
+     * itags y HTTP de la sonda Range), cada play y cada error de
+     * ExoPlayer con su código. La 0.1.0 «no reproducía nada» y el
+     * error en pantalla era genérico: esto deja la causa exacta
+     * mandable. Nunca URLs completas (se sustituyen por <url>) ni
+     * cookies/tokens.
+     *
+     * Upsert/sobrescritura: se guardan las últimas 120 líneas en
+     * memoria y el archivo se reescribe completo en cada llamada
+     * (MediaStore "wt" sobre la Uri existente o insert si no hay),
+     * así no crece sin control ni duplica archivos en Descargas.
+     */
+    fun playback(context: Context, line: String) {
+        val app = context.applicationContext
+        synchronized(lock) {
+            runCatching {
+                val clean = line.replace(urlRegex, "<url>")
+                playbackLines += "${timestamp()} $clean"
+                while (playbackLines.size > 120) playbackLines.removeAt(0)
+                val version = runCatching {
+                    app.packageManager.getPackageInfo(app.packageName, 0)
+                        .versionName
+                }.getOrNull()
+                val text = buildString {
+                    append("PocoyiTUBE reproducción")
+                    if (!version.isNullOrBlank()) append(" v$version")
+                    append("\n")
+                    playbackLines.forEach { append(it).append("\n") }
+                }
+                writeOverwrite(app, PLAYBACK_LOG_NAME, text)
+                writePlainOverwrite(app, PLAYBACK_LOG_NAME, text)
+            }
+        }
+    }
+
+    /** Reescribe completo un archivo de Descargas/PocoyiTUBE (upsert). */
+    private fun writeOverwrite(context: Context, fileName: String, text: String) {
+        synchronized(lock) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = context.contentResolver
+                    var uri = mediaUris[fileName]
+                    if (uri == null) {
+                        uri = findDownloadUri(context, fileName)
+                            ?: insertDownloadUri(context, fileName)
+                        if (uri != null) mediaUris[fileName] = uri
+                    }
+                    val target = uri ?: return
+                    try {
+                        resolver.openOutputStream(target, "wt")?.use { out ->
+                            out.write(text.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                        }
+                    } catch (e: Exception) {
+                        // El archivo pudo borrarse desde Archivos:
+                        // crear uno nuevo y reintentar.
+                        val fresh = insertDownloadUri(context, fileName)
+                            ?: return
+                        mediaUris[fileName] = fresh
+                        runCatching {
+                            resolver.openOutputStream(fresh, "wt")?.use { out ->
+                                out.write(text.toByteArray(Charsets.UTF_8))
+                                out.flush()
+                            }
+                        }
+                    }
+                } else {
+                    val dir = File(
+                        @Suppress("DEPRECATION")
+                        Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS
+                        ),
+                        LOG_DIR_NAME
+                    )
+                    if (!dir.exists()) dir.mkdirs()
+                    FileOutputStream(File(dir, fileName), false).use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Espejo plano sobrescrito en getExternalFilesDir(null). */
+    private fun writePlainOverwrite(context: Context, fileName: String, text: String) {
+        synchronized(lock) {
+            runCatching {
+                val dir = context.getExternalFilesDir(null) ?: return
+                FileOutputStream(File(dir, fileName), false).use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+            }
+        }
     }
 
     /**
@@ -216,11 +320,10 @@ object AppLog {
         }
     }
 
-    private fun cachedUri(fileName: String): Uri? =
-        if (fileName == ACTION_LOG_NAME) actionUri else crashUri
+    private fun cachedUri(fileName: String): Uri? = mediaUris[fileName]
 
     private fun setCachedUri(fileName: String, uri: Uri?) {
-        if (fileName == ACTION_LOG_NAME) actionUri = uri else crashUri = uri
+        if (uri != null) mediaUris[fileName] = uri else mediaUris.remove(fileName)
     }
 
     private fun findDownloadUri(context: Context, fileName: String): Uri? {

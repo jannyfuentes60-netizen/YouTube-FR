@@ -27,8 +27,8 @@ import kotlinx.coroutines.withContext
 /**
  * Host nativo de PocoyiTUBE (YouTube general). Dart pinta la
  * interfaz liquid glass; aquí viven InnerTube (HTTP + auth),
- * InnerTubeX (streams), ExoPlayer, PiP, descargas y el login
- * dentro de la app.
+ * la escalera de streams (IOS→ANDROID→…), ExoPlayer, PiP,
+ * descargas y el login dentro de la app.
  */
 class MainActivity : FlutterActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -94,11 +94,23 @@ class MainActivity : FlutterActivity() {
                 }
                 "resolve" -> {
                     val videoId = call.argument<String>("videoId") ?: ""
+                    val maxHeight =
+                        (call.argument<Number>("maxHeight") ?: 1080).toInt()
                     scope.launch {
                         runCatching {
-                            StreamResolver.resolve(this@MainActivity, videoId).toMap()
+                            StreamResolver.resolve(
+                                this@MainActivity, videoId, maxHeight
+                            ).toMap()
                         }.onSuccess { result.success(it) }
-                            .onFailure { result.error("resolve", it.message, null) }
+                            .onFailure {
+                                // Error EXACTO por cliente, tal cual
+                                // lo armó la escalera.
+                                result.error(
+                                    "resolve",
+                                    it.message ?: it.javaClass.simpleName,
+                                    null,
+                                )
+                            }
                     }
                 }
                 "play" -> {
@@ -107,16 +119,31 @@ class MainActivity : FlutterActivity() {
                     val author = call.argument<String>("author")
                     val thumbnail = call.argument<String>("thumbnail")
                     val loop = call.argument<Boolean>("loop") ?: false
+                    val maxHeight =
+                        (call.argument<Number>("maxHeight") ?: 1080).toInt()
                     scope.launch {
                         runCatching {
-                            val resolved = StreamResolver.resolve(this@MainActivity, videoId)
+                            val resolved = StreamResolver.resolve(
+                                this@MainActivity, videoId, maxHeight
+                            )
                             PlayerEngine.play(
                                 this@MainActivity, resolved, title, author, thumbnail,
                                 loop = loop
                             )
                             PlayerEngine.stateMap()
                         }.onSuccess { result.success(it) }
-                            .onFailure { result.error("play", it.message, null) }
+                            .onFailure {
+                                // Error EXACTO (qué dijo cada
+                                // cliente) en pantalla vía estado
+                                // y en la excepción del canal.
+                                val message = it.message
+                                    ?: it.javaClass.simpleName
+                                PlayerEngine.reportError(
+                                    this@MainActivity, videoId, title,
+                                    author, thumbnail, message,
+                                )
+                                result.error("play", message, null)
+                            }
                     }
                 }
                 "playResolved" -> {
@@ -126,16 +153,31 @@ class MainActivity : FlutterActivity() {
                     val author = call.argument<String>("author")
                     val thumbnail = call.argument<String>("thumbnail")
                     val loop = call.argument<Boolean>("loop") ?: false
+                    val maxHeight =
+                        (call.argument<Number>("maxHeight") ?: 1080).toInt()
                     scope.launch {
                         runCatching {
-                            val resolved = StreamResolver.resolve(this@MainActivity, videoId)
+                            val resolved = StreamResolver.resolve(
+                                this@MainActivity, videoId, maxHeight
+                            )
                             PlayerEngine.play(
                                 this@MainActivity, resolved, title, author, thumbnail,
                                 loop = loop
                             )
                             PlayerEngine.stateMap()
                         }.onSuccess { result.success(it) }
-                            .onFailure { result.error("play", it.message, null) }
+                            .onFailure {
+                                // Error EXACTO (qué dijo cada
+                                // cliente) en pantalla vía estado
+                                // y en la excepción del canal.
+                                val message = it.message
+                                    ?: it.javaClass.simpleName
+                                PlayerEngine.reportError(
+                                    this@MainActivity, videoId, title,
+                                    author, thumbnail, message,
+                                )
+                                result.error("play", message, null)
+                            }
                     }
                 }
                 "pause" -> { PlayerEngine.pause(); result.success(null) }

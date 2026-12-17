@@ -44,6 +44,22 @@ object PlayerEngine {
         private set
     var currentHeights: List<Int> = emptyList()
         private set
+    var currentSource: String? = null
+        private set
+    var currentVideoItag: Int? = null
+        private set
+    var currentAudioItag: Int? = null
+        private set
+
+    /**
+     * Último error EXACTO (resolve o ExoPlayer), persistente en el
+     * estado: antes el error viajaba solo en el emit de
+     * onPlayerError y el siguiente onEvents lo pisaba con null, así
+     * que Watch/Shorts se quedaban sin el motivo. Se limpia al
+     * reproducir algo nuevo.
+     */
+    var lastError: String? = null
+        private set
     var backgroundEnabled: Boolean = true
 
     fun player(context: Context): ExoPlayer {
@@ -57,9 +73,37 @@ object PlayerEngine {
                 emitState()
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                val name = when (playbackState) {
+                    Player.STATE_IDLE -> "IDLE"
+                    Player.STATE_BUFFERING -> "BUFFERING"
+                    Player.STATE_READY -> "READY"
+                    Player.STATE_ENDED -> "ENDED"
+                    else -> "$playbackState"
+                }
+                AppLog.playback(
+                    context,
+                    "player $currentVideoId estado=$name " +
+                        "pos=${created.currentPosition}ms",
+                )
+            }
+
             override fun onPlayerError(error: PlaybackException) {
-                AppLog.logAction(context, "player ERROR: ${error.errorCodeName} ${error.message}")
-                emitState(error = error.message ?: error.errorCodeName)
+                // Error EXACTO en pantalla y en el log: código de
+                // Media3 + causa raíz (HTTP 403, decoder, red...),
+                // sin URLs completas.
+                var cause: Throwable = error
+                while (cause.cause != null && cause.cause !== cause) {
+                    cause = cause.cause!!
+                }
+                val detail = "${error.errorCodeName} (${error.errorCode}): " +
+                    "${cause.javaClass.simpleName} " +
+                    cause.message.orEmpty()
+                        .replace(Regex("https?://\\S+"), "<url>")
+                lastError = "Este video no se pudo reproducir. $detail"
+                AppLog.playback(context, "player $currentVideoId ERROR $detail")
+                AppLog.logAction(context, "player ERROR: $detail")
+                emitState()
             }
         })
         player = created
@@ -82,6 +126,10 @@ object PlayerEngine {
         currentThumbnail = thumbnail
         currentHeight = resolved.height
         currentHeights = resolved.heights
+        currentSource = resolved.source
+        currentVideoItag = resolved.videoItag ?: resolved.progressiveItag
+        currentAudioItag = resolved.audioItag
+        lastError = null
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(
                 resolved.headers["User-Agent"]
@@ -99,25 +147,82 @@ object PlayerEngine {
             .setArtist(currentAuthor)
             .setArtworkUri(thumbnail?.let { Uri.parse(it) })
             .build()
-        fun item(url: String): MediaItem =
-            MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build()
+        // Ids DISTINTOS por fuente: con el mismo mediaId en video
+        // y audio, MergingMediaSource puede quedarse con una sola
+        // pista. El UA ya viene en resolved.headers: es el del
+        // cliente que resolvió (googlevideo ata la URL a él).
+        fun item(url: String, suffix: String, mime: String?): MediaItem =
+            MediaItem.Builder()
+                .setUri(url)
+                .setMediaId(resolved.videoId + suffix)
+                .apply {
+                    mime?.substringBefore(';')?.trim()
+                        ?.takeIf { it.isNotEmpty() }?.let { setMimeType(it) }
+                }
+                .setMediaMetadata(metadata)
+                .build()
         val mediaSource = when {
             !resolved.videoUrl.isNullOrBlank() && !resolved.audioUrl.isNullOrBlank() ->
                 MergingMediaSource(
-                    sourceFactory.createMediaSource(item(resolved.videoUrl)),
-                    sourceFactory.createMediaSource(item(resolved.audioUrl)),
+                    sourceFactory.createMediaSource(
+                        item(resolved.videoUrl, "-video", resolved.videoMime)
+                    ),
+                    sourceFactory.createMediaSource(
+                        item(resolved.audioUrl, "-audio", resolved.audioMime)
+                    ),
                 )
             !resolved.progressiveUrl.isNullOrBlank() ->
-                sourceFactory.createMediaSource(item(resolved.progressiveUrl))
+                sourceFactory.createMediaSource(
+                    item(resolved.progressiveUrl, "", resolved.progressiveMime)
+                )
             !resolved.videoUrl.isNullOrBlank() ->
-                sourceFactory.createMediaSource(item(resolved.videoUrl))
-            else -> throw IllegalStateException("Stream sin URL reproducible")
+                sourceFactory.createMediaSource(
+                    item(resolved.videoUrl, "-video", resolved.videoMime)
+                )
+            else -> {
+                val message = "Stream sin URL reproducible " +
+                    "(vía ${resolved.source})"
+                lastError = message
+                AppLog.playback(context, "play ${resolved.videoId} ERROR $message")
+                throw IllegalStateException(message)
+            }
         }
         exo.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         exo.setMediaSource(mediaSource, startPositionMs)
         exo.prepare()
         exo.playWhenReady = true
+        AppLog.playback(
+            context,
+            "play ${resolved.videoId} ${resolved.height}p " +
+                "video itag=${resolved.videoItag ?: resolved.progressiveItag} " +
+                "audio itag=${resolved.audioItag} vía ${resolved.source} " +
+                "loop=$loop desde=${startPositionMs}ms",
+        )
         if (backgroundEnabled) startService(context)
+        emitState()
+    }
+
+    /**
+     * Deja el error EXACTO de un resolve/play fallido en el estado
+     * del reproductor (Watch y Shorts lo leen de ahí) y en el log
+     * de reproducción. Sin esto, el fallo solo viajaba como
+     * excepción del MethodChannel y la pantalla podía quedarse
+     * con un genérico o sin nada.
+     */
+    fun reportError(
+        context: Context,
+        videoId: String,
+        title: String?,
+        author: String?,
+        thumbnail: String?,
+        message: String,
+    ) {
+        currentVideoId = videoId
+        if (title != null) currentTitle = title
+        if (author != null) currentAuthor = author
+        if (thumbnail != null) currentThumbnail = thumbnail
+        lastError = message
+        AppLog.playback(context, "play $videoId ERROR $message")
         emitState()
     }
 
@@ -162,6 +267,10 @@ object PlayerEngine {
         player?.stop()
         player?.clearMediaItems()
         currentVideoId = null
+        currentSource = null
+        currentVideoItag = null
+        currentAudioItag = null
+        lastError = null
         runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
         emitState()
     }
@@ -175,6 +284,9 @@ object PlayerEngine {
             "thumbnail" to currentThumbnail,
             "height" to currentHeight,
             "heights" to currentHeights,
+            "source" to currentSource,
+            "videoItag" to currentVideoItag,
+            "audioItag" to currentAudioItag,
             "playing" to (exo?.isPlaying == true),
             "playWhenReady" to (exo?.playWhenReady == true),
             "buffering" to (exo?.playbackState == Player.STATE_BUFFERING),
@@ -185,7 +297,7 @@ object PlayerEngine {
             "speed" to (exo?.playbackParameters?.speed?.toDouble() ?: 1.0),
             "videoWidth" to (exo?.videoSize?.width ?: 0),
             "videoHeight" to (exo?.videoSize?.height ?: 0),
-            "error" to error,
+            "error" to (error ?: lastError),
         )
     }
 

@@ -25,8 +25,13 @@ const homeChips = [
 ];
 
 class HomePage extends ConsumerStatefulWidget {
-  const HomePage({super.key, required this.onLogin});
+  const HomePage({super.key, required this.onLogin, this.onFirstLoadDone});
   final VoidCallback onLogin;
+
+  /// Avisa una sola vez cuando la primera carga termina, bien o
+  /// mal: es la señal para retirar la pantalla de carga de
+  /// apertura. Inicio carga en segundo plano detrás de ella.
+  final VoidCallback? onFirstLoadDone;
 
   @override
   ConsumerState<HomePage> createState() => _HomePageState();
@@ -39,6 +44,7 @@ class _HomePageState extends ConsumerState<HomePage>
   Object? _error;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _firstLoadReported = false;
   final _scroll = ScrollController();
 
   @override
@@ -48,7 +54,17 @@ class _HomePageState extends ConsumerState<HomePage>
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _load();
+    // Tras el primer frame: pintar la pantalla de carga primero,
+    // la red después. Nada pesado antes de pintar.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
+  }
+
+  void _reportFirstLoad() {
+    if (_firstLoadReported) return;
+    _firstLoadReported = true;
+    widget.onFirstLoadDone?.call();
   }
 
   @override
@@ -92,12 +108,14 @@ class _HomePageState extends ConsumerState<HomePage>
         _page = page;
         _loading = false;
       });
+      _reportFirstLoad();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e;
         _loading = false;
       });
+      _reportFirstLoad();
     }
   }
 

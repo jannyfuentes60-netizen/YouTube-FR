@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,10 +8,18 @@ import '../core/providers/providers.dart';
 import '../core/settings.dart';
 import '../core/yt_theme.dart';
 import '../widgets/mornye_chrome.dart';
+import '../widgets/pocoyi_pressable.dart';
 import '../widgets/yt_widgets.dart';
 
-/// Ajustes como BitChord: grupos de liquid glass con filas claras,
-/// pantalla completa sin barra inferior.
+/// Ajustes súper iOS, como los de iOS/Music: título grande que
+/// colapsa continuo con el scroll, grupos agrupados planos con
+/// esquina continua grande, filas con cuadrito de color, switches
+/// verdes iOS (Ios27Switch de Mornye, con arrastre y resorte) y
+/// hojas de elección flotantes de vidrio Mornye real. Pantalla
+/// completa sin barra inferior. Los grupos van planos a propósito
+/// (lección de Music: cero vidrio dentro de la lista para que el
+/// scroll no pague backdrop en el A07); el vidrio vive en el botón
+/// de volver y en las hojas.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -19,137 +28,219 @@ class SettingsPage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final account = ref.watch(accountProvider);
     final glassMode = ref.watch(glassModeProvider);
+    final connected = account?.connected == true;
     return Scaffold(
       backgroundColor: context.ytBackground,
-      appBar: AppBar(
-        backgroundColor: context.ytBackground,
-        elevation: 0,
-        title: const Text(
-          'Ajustes',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-        children: [
-          _Group(
-            title: 'Cuenta',
-            children: [
-              ListTile(
-                leading: ChannelAvatar(
-                  url: account?.photoUrl,
-                  name: account?.name ?? '',
-                  size: 44,
-                ),
-                title: Text(
-                  account?.connected == true
-                      ? (account?.name ?? 'Cuenta conectada')
-                      : 'Sin cuenta conectada',
-                ),
-                subtitle: Text(
-                  account?.connected == true
-                      ? (account?.handle ?? 'YouTube')
-                      : 'Inicia sesión dentro de la app',
-                ),
-                trailing: account?.connected == true
-                    ? TextButton(
-                        onPressed: () async {
-                          await ref.read(accountProvider.notifier).disconnect();
-                        },
-                        child: const Text('Cerrar sesión'),
-                      )
-                    : FilledButton(
-                        onPressed: () => openLogin(context),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: context.ytText,
-                          foregroundColor: context.ytBackground,
-                          shape: const StadiumBorder(),
-                        ),
-                        child: const Text('Iniciar sesión'),
+      body: SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          slivers: [
+            const IosCollapsingHeaderSliver(title: 'Ajustes', showBack: true),
+            SliverList.list(
+              children: [
+                IosGroup(
+                  title: 'Cuenta',
+                  titleTopPadding: 10,
+                  dividerIndent: 76,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Row(
+                        children: [
+                          ChannelAvatar(
+                            url: account?.photoUrl,
+                            name: account?.name ?? '',
+                            size: 52,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  connected
+                                      ? (account?.name ?? 'Cuenta conectada')
+                                      : 'Sin cuenta conectada',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.4,
+                                    height: 1.15,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  connected
+                                      ? (account?.handle ?? 'YouTube')
+                                      : 'Inicia sesión dentro de la app',
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    color: context.ytSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          if (connected)
+                            PocoyiPressable(
+                              onTap: () async {
+                                await ref
+                                    .read(accountProvider.notifier)
+                                    .disconnect();
+                              },
+                              pressedScale: 0.94,
+                              borderRadius: BorderRadius.circular(18),
+                              child: Container(
+                                height: 38,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: context.ytChip,
+                                  borderRadius: BorderRadius.circular(19),
+                                ),
+                                child: const Text(
+                                  'Cerrar sesión',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.2,
+                                    color: YtColors.systemRed,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            IosPillButton(
+                              label: 'Iniciar sesión',
+                              onTap: () => openLogin(context),
+                            ),
+                        ],
                       ),
-              ),
-            ],
-          ),
-          _Group(
-            title: 'Reproducción',
-            children: [
-              SwitchListTile(
-                title: const Text('Reproducir en segundo plano'),
-                subtitle: const Text(
-                  'Sigue sonando con la pantalla apagada, como Premium',
+                    ),
+                  ],
                 ),
-                value: settings.backgroundPlayback,
-                onChanged: (value) {
-                  ref
-                      .read(settingsProvider.notifier)
-                      .setBackgroundPlayback(value);
-                  ref
-                      .read(hostProvider)
-                      .setBackground(value || settings.autoPip);
-                },
-              ),
-              SwitchListTile(
-                title: const Text('Miniatura flotante (PiP) automática'),
-                subtitle: const Text('Al salir de la app con un video sonando'),
-                value: settings.autoPip,
-                onChanged: (value) {
-                  ref.read(settingsProvider.notifier).setAutoPip(value);
-                  ref
-                      .read(hostProvider)
-                      .setBackground(settings.backgroundPlayback || value);
-                },
-              ),
-              ListTile(
-                title: const Text('Calidad preferida'),
-                subtitle: Text(
-                  settings.preferredQuality == 'auto'
-                      ? 'Automática (la mejor disponible)'
-                      : '${settings.preferredQuality}p',
+                IosGroup(
+                  title: 'Reproducción',
+                  children: [
+                    IosRow(
+                      icon: CupertinoIcons.play_fill,
+                      iconColor: YtColors.systemIndigo,
+                      title: 'Reproducir en segundo plano',
+                      subtitle:
+                          'Sigue sonando con la pantalla apagada, '
+                          'como Premium',
+                      subtitleMaxLines: null,
+                      trailing: Ios27Switch(
+                        value: settings.backgroundPlayback,
+                        onChanged: (value) {
+                          ref
+                              .read(settingsProvider.notifier)
+                              .setBackgroundPlayback(value);
+                          ref
+                              .read(hostProvider)
+                              .setBackground(value || settings.autoPip);
+                        },
+                      ),
+                      onTap: () {
+                        final value = !settings.backgroundPlayback;
+                        ref
+                            .read(settingsProvider.notifier)
+                            .setBackgroundPlayback(value);
+                        ref
+                            .read(hostProvider)
+                            .setBackground(value || settings.autoPip);
+                      },
+                    ),
+                    IosRow(
+                      icon: CupertinoIcons.rectangle_on_rectangle,
+                      iconColor: YtColors.systemPurple,
+                      title: 'Miniatura flotante (PiP) automática',
+                      subtitle: 'Al salir de la app con un video sonando',
+                      subtitleMaxLines: null,
+                      trailing: Ios27Switch(
+                        value: settings.autoPip,
+                        onChanged: (value) {
+                          ref.read(settingsProvider.notifier).setAutoPip(value);
+                          ref
+                              .read(hostProvider)
+                              .setBackground(
+                                settings.backgroundPlayback || value,
+                              );
+                        },
+                      ),
+                      onTap: () {
+                        final value = !settings.autoPip;
+                        ref.read(settingsProvider.notifier).setAutoPip(value);
+                        ref
+                            .read(hostProvider)
+                            .setBackground(
+                              settings.backgroundPlayback || value,
+                            );
+                      },
+                    ),
+                    IosRow(
+                      icon: CupertinoIcons.slider_horizontal_3,
+                      iconColor: YtColors.systemBlue,
+                      title: 'Calidad preferida',
+                      subtitle: settings.preferredQuality == 'auto'
+                          ? 'Automática (la mejor disponible)'
+                          : '${settings.preferredQuality}p',
+                      onTap: () => _showQualitySheet(context, ref, settings),
+                    ),
+                  ],
                 ),
-                trailing: Icon(Icons.chevron_right, color: context.ytSecondary),
-                onTap: () => _showQualitySheet(context, ref, settings),
-              ),
-            ],
-          ),
-          _Group(
-            title: 'Apariencia',
-            children: [
-              ListTile(
-                title: const Text('Tema'),
-                subtitle: Text(switch (settings.themeMode) {
-                  ThemeMode.system => 'Como el sistema',
-                  ThemeMode.light => 'Claro',
-                  ThemeMode.dark => 'Oscuro',
-                }),
-                trailing: Icon(Icons.chevron_right, color: context.ytSecondary),
-                onTap: () => _showThemeSheet(context, ref, settings),
-              ),
-              ListTile(
-                title: const Text('Liquid glass'),
-                subtitle: Text(switch (glassMode) {
-                  GlassMode.full => 'Completo (Mornye)',
-                  GlassMode.frost => 'Esmerilado',
-                  GlassMode.off => 'Apagado',
-                }),
-                trailing: Icon(Icons.chevron_right, color: context.ytSecondary),
-                onTap: () => _showGlassSheet(context, ref, glassMode),
-              ),
-            ],
-          ),
-          _Group(
-            title: 'Acerca de',
-            children: const [
-              ListTile(
-                title: Text('PocoyiTUBE'),
-                subtitle: Text(
-                  'Versión 0.1.0 de prueba\n'
-                  'YouTube general con liquid glass, sin anuncios.\n'
-                  'Cliente propio de DJ Faraón; no es la app oficial.',
+                IosGroup(
+                  title: 'Apariencia',
+                  children: [
+                    IosRow(
+                      icon: CupertinoIcons.circle_lefthalf_fill,
+                      iconColor: YtColors.systemOrange,
+                      title: 'Tema',
+                      subtitle: switch (settings.themeMode) {
+                        ThemeMode.system => 'Como el sistema',
+                        ThemeMode.light => 'Claro',
+                        ThemeMode.dark => 'Oscuro',
+                      },
+                      onTap: () => _showThemeSheet(context, ref, settings),
+                    ),
+                    IosRow(
+                      icon: CupertinoIcons.drop_fill,
+                      iconColor: YtColors.systemTeal,
+                      title: 'Liquid glass',
+                      subtitle: switch (glassMode) {
+                        GlassMode.full => 'Completo (Mornye)',
+                        GlassMode.frost => 'Esmerilado',
+                        GlassMode.off => 'Apagado',
+                      },
+                      onTap: () => _showGlassSheet(context, ref, glassMode),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-        ],
+                IosGroup(
+                  title: 'Acerca de',
+                  children: [
+                    IosRow(
+                      icon: CupertinoIcons.info_circle_fill,
+                      iconColor: YtColors.systemGray,
+                      title: 'PocoyiTUBE',
+                      subtitle:
+                          'Versión 0.3.0 de prueba\n'
+                          'YouTube general con liquid glass, sin anuncios.\n'
+                          'Cliente propio de DJ Faraón; no es la app oficial.',
+                      subtitleMaxLines: null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 48),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -164,11 +255,9 @@ class SettingsPage extends ConsumerWidget {
       title: 'Calidad preferida',
       children: [
         for (final quality in ['auto', '1080', '720', '480', '360'])
-          ListTile(
-            title: Text(quality == 'auto' ? 'Automática' : '${quality}p'),
-            trailing: settings.preferredQuality == quality
-                ? Icon(Icons.check, color: context.ytText)
-                : null,
+          _ChoiceRow(
+            label: quality == 'auto' ? 'Automática' : '${quality}p',
+            selected: settings.preferredQuality == quality,
             onTap: () {
               ref.read(settingsProvider.notifier).setPreferredQuality(quality);
               Navigator.of(context).pop();
@@ -192,11 +281,9 @@ class SettingsPage extends ConsumerWidget {
           (ThemeMode.light, 'Claro'),
           (ThemeMode.dark, 'Oscuro'),
         ])
-          ListTile(
-            title: Text(label),
-            trailing: settings.themeMode == mode
-                ? Icon(Icons.check, color: context.ytText)
-                : null,
+          _ChoiceRow(
+            label: label,
+            selected: settings.themeMode == mode,
             onTap: () {
               ref.read(settingsProvider.notifier).setThemeMode(mode);
               Navigator.of(context).pop();
@@ -216,11 +303,9 @@ class SettingsPage extends ConsumerWidget {
           (GlassMode.frost, 'Esmerilado'),
           (GlassMode.off, 'Apagado'),
         ])
-          ListTile(
-            title: Text(label),
-            trailing: mode == value
-                ? Icon(Icons.check, color: context.ytText)
-                : null,
+          _ChoiceRow(
+            label: label,
+            selected: mode == value,
             onTap: () {
               ref.read(glassModeProvider.notifier).set(value);
               Navigator.of(context).pop();
@@ -230,6 +315,8 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
+  /// Hoja de elección flotante de vidrio Mornye real, radio 34,
+  /// grabber y filas iOS con palomita.
   void _sheet(
     BuildContext context, {
     required String title,
@@ -241,24 +328,37 @@ class SettingsPage extends ConsumerWidget {
       builder: (sheetContext) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: MornyeGlassPanel.overlay(
-          radius: 28,
+          radius: IosDesign.sheetRadius,
           child: SafeArea(
             top: false,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: sheetContext.ytSecondary.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
                 Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                      ),
                     ),
                   ),
                 ),
                 ...children,
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
               ],
             ),
           ),
@@ -268,40 +368,43 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-class _Group extends StatelessWidget {
-  const _Group({required this.title, required this.children});
-  final String title;
-  final List<Widget> children;
+class _ChoiceRow extends StatelessWidget {
+  const _ChoiceRow({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: context.ytSecondary,
-                letterSpacing: 0.4,
+    return PocoyiPressable(
+      onTap: onTap,
+      pressedScale: 0.99,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 17,
+                  letterSpacing: -0.2,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
               ),
             ),
-          ),
-          MornyeGlass.navigation(
-            blurEnabled: true,
-            radius: 20,
-            refracts: false,
-            child: Material(
-              type: MaterialType.transparency,
-              child: Column(children: children),
-            ),
-          ),
-        ],
+            if (selected)
+              const Icon(
+                CupertinoIcons.checkmark_alt,
+                size: 21,
+                color: YtColors.systemBlue,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -315,6 +418,7 @@ void openLogin(BuildContext context) {
 /// Login de YouTube DENTRO de la app (WebView propio, como Music):
 /// la contraseña la escribe el usuario en la página de Google y la
 /// app solo captura las cookies de sesión cifradas en el teléfono.
+/// Barra iOS: volver de vidrio, título semibold y «Listo».
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -351,29 +455,82 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.ytBackground,
-      appBar: AppBar(
-        backgroundColor: context.ytBackground,
-        elevation: 0,
-        title: const Text(
-          'Iniciar sesión',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            SizedBox(
+              height: 56,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: IosDesign.pageMargin,
+                ),
+                child: Row(
+                  children: [
+                    GlassIconButton(
+                      tooltip: 'Volver',
+                      onTap: () => Navigator.maybePop(context),
+                      icon: Icon(
+                        CupertinoIcons.chevron_left,
+                        size: 22,
+                        color: context.ytText,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Iniciar sesión',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                    ),
+                    PocoyiPressable(
+                      onTap: _checking ? null : _capture,
+                      pressedScale: 0.94,
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        height: 38,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: context.ytText,
+                          borderRadius: BorderRadius.circular(19),
+                        ),
+                        child: _checking
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: context.ytBackground,
+                                ),
+                              )
+                            : Text(
+                                'Listo',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.2,
+                                  color: context.ytBackground,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Expanded(
+              child: AndroidView(
+                viewType: 'djfaraon.pocoyitube/youtube-login',
+                creationParamsCodec: StandardMessageCodec(),
+              ),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: _checking ? null : _capture,
-            child: _checking
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Listo'),
-          ),
-        ],
-      ),
-      body: const AndroidView(
-        viewType: 'djfaraon.pocoyitube/youtube-login',
-        creationParamsCodec: StandardMessageCodec(),
       ),
     );
   }

@@ -14,6 +14,7 @@ import 'features/shorts.dart';
 import 'features/you.dart';
 import 'widgets/mornye_chrome.dart';
 import 'widgets/nav.dart';
+import 'widgets/pocoyi_loading.dart';
 import 'widgets/yt_widgets.dart';
 
 class PocoyiTubeApp extends ConsumerWidget {
@@ -48,6 +49,22 @@ class _AppShellState extends ConsumerState<AppShell> {
   int _tab = 0;
   bool _inPip = false;
 
+  /// Pestañas ya construidas. Arranque rápido de verdad: al abrir
+  /// solo se construye Inicio; Shorts, Suscripciones y Tú nacen
+  /// (y cargan su red) la primera vez que se entra, no antes del
+  /// primer frame. Una vez construidas se quedan vivas en el
+  /// IndexedStack, como antes.
+  final _visitedTabs = <int>{0};
+
+  /// Pantalla de carga de apertura (mensajes rotando) mientras
+  /// Inicio hace su primera carga detrás. Se va en cuanto Inicio
+  /// responde (o falla: el error con Reintentar queda visible),
+  /// con un mínimo corto para que no parpadee y un tope de
+  /// seguridad para que nunca tape la app.
+  bool _booting = true;
+  bool _bootVisible = true;
+  final _bootClock = Stopwatch()..start();
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +78,25 @@ class _AppShellState extends ConsumerState<AppShell> {
       final shared = await host.sharedText();
       if (shared != null && shared.isNotEmpty) _handleSharedText(shared);
     });
+    // Tope de seguridad de la pantalla de carga: pase lo que pase
+    // con la red, a los 12 s se quita y se ve Inicio (o su error).
+    Future<void>.delayed(const Duration(seconds: 12), _hideBoot);
+  }
+
+  void _hideBoot() {
+    if (!mounted || !_booting) return;
+    setState(() => _booting = false);
+  }
+
+  /// Inicio terminó su primera carga: fuera pantalla de carga,
+  /// sin parpadeo si respondió casi al instante.
+  void _onHomeReady() {
+    final elapsed = _bootClock.elapsedMilliseconds;
+    if (elapsed >= 650) {
+      _hideBoot();
+    } else {
+      Future<void>.delayed(Duration(milliseconds: 650 - elapsed), _hideBoot);
+    }
   }
 
   void _handleSharedText(String text) {
@@ -92,71 +128,112 @@ class _AppShellState extends ConsumerState<AppShell> {
         currentVideo != null &&
         playerState?.videoId == currentVideo.id &&
         _tab != 1;
-    return Scaffold(
-      backgroundColor: context.ytBackground,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            if (_tab != 1) _TopBar(onSearch: _openSearch),
-            Expanded(
-              child: Stack(
-                children: [
-                  IndexedStack(
-                    index: _tab == 2 ? 0 : _tab,
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: context.ytBackground,
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                if (_tab != 1) _TopBar(onSearch: _openSearch),
+                Expanded(
+                  child: Stack(
                     children: [
-                      HomePage(onLogin: _openLogin),
-                      const ShortsTab(),
-                      const SizedBox.shrink(),
-                      SubscriptionsPage(onLogin: _openLogin),
-                      YouPage(onLogin: _openLogin),
-                    ],
-                  ),
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 96,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (showMiniPlayer)
-                          _MiniPlayer(
-                            video: currentVideo,
-                            state: playerState,
-                            onTap: () => openWatch(context, currentVideo),
-                            onClose: () {
-                              ref.read(hostProvider).stop();
-                              ref.read(currentVideoProvider.notifier).set(null);
+                      IndexedStack(
+                        index: _tab == 2 ? 0 : _tab,
+                        children: [
+                          HomePage(
+                            onLogin: _openLogin,
+                            onFirstLoadDone: _onHomeReady,
+                          ),
+                          if (_visitedTabs.contains(1))
+                            const ShortsTab()
+                          else
+                            const SizedBox.shrink(),
+                          const SizedBox.shrink(),
+                          if (_visitedTabs.contains(3))
+                            SubscriptionsPage(onLogin: _openLogin)
+                          else
+                            const SizedBox.shrink(),
+                          if (_visitedTabs.contains(4))
+                            YouPage(onLogin: _openLogin)
+                          else
+                            const SizedBox.shrink(),
+                        ],
+                      ),
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: 96,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (showMiniPlayer)
+                              _MiniPlayer(
+                                video: currentVideo,
+                                state: playerState,
+                                onTap: () => openWatch(context, currentVideo),
+                                onClose: () {
+                                  ref.read(hostProvider).stop();
+                                  ref
+                                      .read(currentVideoProvider.notifier)
+                                      .set(null);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: 20,
+                        right: 20,
+                        bottom: 12,
+                        child: SafeArea(
+                          top: false,
+                          child: _BottomBar(
+                            selectedIndex: _tab,
+                            account: account,
+                            onSelected: (index) {
+                              if (index == 2) {
+                                _showCreateSheet();
+                                return;
+                              }
+                              setState(() {
+                                _tab = index;
+                                _visitedTabs.add(index);
+                              });
                             },
                           ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    left: 20,
-                    right: 20,
-                    bottom: 12,
-                    child: SafeArea(
-                      top: false,
-                      child: _BottomBar(
-                        selectedIndex: _tab,
-                        account: account,
-                        onSelected: (index) {
-                          if (index == 2) {
-                            _showCreateSheet();
-                            return;
-                          }
-                          setState(() => _tab = index);
-                        },
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        // Pantalla de carga de apertura, encima de todo el shell
+        // mientras Inicio carga detrás. Al terminar se desvanece
+        // y se retira del árbol (la lente deja de costar).
+        if (_bootVisible)
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !_booting,
+              child: AnimatedOpacity(
+                opacity: _booting ? 1 : 0,
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+                onEnd: () {
+                  if (!_booting && mounted) {
+                    setState(() => _bootVisible = false);
+                  }
+                },
+                child: const PocoyiLoadingScreen(),
               ),
             ),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 

@@ -12,6 +12,13 @@ import '../widgets/mornye_chrome.dart';
 import '../widgets/nav.dart';
 import '../widgets/yt_widgets.dart';
 
+/// Error de reproducción tal cual lo dijo el host (motivo exacto
+/// por cliente), sin envoltorios tipo PlatformException(...).
+String formatPlayError(Object error) {
+  if (error is PlatformException) return error.message ?? error.code;
+  return error.toString().replaceFirst('Exception: ', '');
+}
+
 String formatDuration(int ms) {
   final total = ms ~/ 1000;
   final h = total ~/ 3600;
@@ -57,10 +64,17 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   Future<void> _start() async {
     final host = ref.read(hostProvider);
     final settings = ref.read(settingsProvider);
+    if (_playError != null && mounted) {
+      setState(() => _playError = null);
+    }
     await host.setBackground(settings.backgroundPlayback || settings.autoPip);
     ref.read(currentVideoProvider.notifier).set(video);
     try {
-      await host.play(video);
+      // Cap de calidad de Ajustes («auto» = 1080).
+      await host.play(
+        video,
+        maxHeight: int.tryParse(settings.preferredQuality) ?? 1080,
+      );
     } catch (e) {
       if (mounted) setState(() => _playError = e);
     }
@@ -137,7 +151,13 @@ class _WatchPageState extends ConsumerState<WatchPage> {
               video: video,
               state: playerState,
               controlsVisible: _controlsVisible,
-              playError: _playError,
+              // Error del intento o el que dejó el reproductor en
+              // su estado (resolve/ExoPlayer), solo si es de este
+              // video: el motivo exacto, no un genérico.
+              playError: _playError ??
+                  (playerState?.videoId == video.id
+                      ? playerState?.error
+                      : null),
               onTap: _toggleControls,
               onBack: () => Navigator.of(context).pop(),
               onRetry: _start,
@@ -501,7 +521,7 @@ class _PlayerArea extends ConsumerWidget {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '$playError',
+                        formatPlayError(playError!),
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.white),
                       ),

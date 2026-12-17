@@ -1,8 +1,10 @@
 name: pocoyitube
 description: "PocoyiTUBE — YouTube general con liquid glass estilo BitChord/Mornye. App nueva y separada de PocoyiTUBE Music."
 publish_to: 'none'
-# Primera prueba: 0.1.0+1 (arm64 = 2001 con --split-per-abi).
-version: 0.1.0+1
+# 0.3.0: regreso a Flutter (orden de Linejaque 2026-12-17).
+# +2006 supera el 2005 de la Kotlin instalada; con
+# --split-per-abi arm64 queda 4006 y universal 2006.
+version: 0.3.0+2006
 
 environment:
   sdk: ^3.13.7

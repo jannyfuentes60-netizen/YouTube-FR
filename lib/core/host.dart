@@ -2,8 +2,9 @@ import 'package:flutter/services.dart';
 
 import 'models.dart';
 
-/// Puente con el host nativo Kotlin (InnerTube, InnerTubeX,
-/// ExoPlayer, PiP, descargas, login). Dart nunca ve cookies.
+/// Puente con el host nativo Kotlin (InnerTube, escalera de
+/// streams, ExoPlayer, PiP, descargas, login). Dart nunca ve
+/// cookies.
 class Host {
   Host._();
   static final Host instance = Host._();
@@ -54,15 +55,29 @@ class Host {
         '';
   }
 
-  Future<PlayerState> play(YtVideo video, {bool loop = false}) async {
-    final map = await _channel.invokeMapMethod<dynamic, dynamic>('play', {
-      'videoId': video.id,
-      'title': video.title,
-      'author': video.channelName,
-      'thumbnail': video.thumbnailUrl,
-      'loop': loop,
-    });
-    return PlayerState.fromMap(map ?? const {});
+  /// [maxHeight] = cap de calidad de Ajustes (1080 si es «auto»).
+  /// Si la escalera de streams falla, lanza Exception con el
+  /// motivo EXACTO por cliente (p. ej. «IOS: LOGIN_REQUIRED ·
+  /// ANDROID: …»), sin el envoltorio PlatformException, para que
+  /// Watch/Shorts lo muestren tal cual.
+  Future<PlayerState> play(
+    YtVideo video, {
+    bool loop = false,
+    int maxHeight = 1080,
+  }) async {
+    try {
+      final map = await _channel.invokeMapMethod<dynamic, dynamic>('play', {
+        'videoId': video.id,
+        'title': video.title,
+        'author': video.channelName,
+        'thumbnail': video.thumbnailUrl,
+        'loop': loop,
+        'maxHeight': maxHeight,
+      });
+      return PlayerState.fromMap(map ?? const {});
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? e.code);
+    }
   }
 
   Future<void> pause() => _channel.invokeMethod('pause');

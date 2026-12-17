@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,8 +9,11 @@ import '../core/yt_theme.dart';
 import '../widgets/nav.dart';
 import '../widgets/yt_widgets.dart';
 
-/// Página de canal como la oficial: banner, avatar, nombre, handle,
-/// suscriptores, Suscribirse y sus videos.
+/// Página de canal súper iOS: nombre en título grande que colapsa
+/// continuo con el scroll junto al volver de vidrio, banner en
+/// tarjeta continua, avatar grande, handle/suscriptores
+/// secundarios, botón Suscribirse pastilla que se convierte
+/// (icono primero, base después) y sus videos en tarjetas iOS.
 class ChannelPage extends ConsumerStatefulWidget {
   const ChannelPage({super.key, required this.channelId, this.name});
   final String channelId;
@@ -50,120 +54,132 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
   @override
   Widget build(BuildContext context) {
     final channel = _channel;
+    final title = channel?.name ?? widget.name ?? 'Canal';
     return Scaffold(
       backgroundColor: context.ytBackground,
-      appBar: AppBar(
-        backgroundColor: context.ytBackground,
-        elevation: 0,
-        title: Text(
-          channel?.name ?? widget.name ?? 'Canal',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-        ),
-      ),
-      body: _error != null
-          ? YtEmptyState(
-              icon: Icons.cloud_off_outlined,
-              title: 'No se pudo cargar el canal',
-              message: '$_error',
-              actionLabel: 'Reintentar',
-              onAction: _load,
-            )
-          : channel == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 32),
-              children: [
-                if (channel.banner != null)
-                  AspectRatio(
-                    aspectRatio: 6.2,
-                    child: CachedNetworkImage(
-                      imageUrl: channel.banner!,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 1280,
-                      errorWidget: (_, _, _) =>
-                          ColoredBox(color: context.ytChip),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Row(
-                    children: [
-                      ChannelAvatar(
-                        url: channel.avatar,
-                        name: channel.name ?? '',
-                        size: 72,
+      body: SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          slivers: [
+            IosCollapsingHeaderSliver(title: title, showBack: true),
+            if (_error != null)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: YtEmptyState(
+                  icon: CupertinoIcons.cloud,
+                  title: 'No se pudo cargar el canal',
+                  message: '$_error',
+                  actionLabel: 'Reintentar',
+                  onAction: _load,
+                ),
+              )
+            else if (channel == null)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              SliverList.list(
+                children: [
+                  if (channel.banner != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        IosDesign.pageMargin,
+                        6,
+                        IosDesign.pageMargin,
+                        0,
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              channel.name ?? widget.name ?? 'Canal',
-                              style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              [
-                                if (channel.handle != null) channel.handle!,
-                                if (channel.subscriberCountText != null)
-                                  channel.subscriberCountText!,
-                              ].join(' • '),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: context.ytSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            FilledButton(
-                              onPressed: _toggleSubscribe,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: (_subscribed ?? false)
-                                    ? context.ytChip
-                                    : context.ytText,
-                                foregroundColor: (_subscribed ?? false)
-                                    ? context.ytText
-                                    : context.ytBackground,
-                                shape: const StadiumBorder(),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: Text(
-                                (_subscribed ?? false)
-                                    ? 'Suscrito'
-                                    : 'Suscribirse',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
+                      child: ClipRSuperellipse(
+                        borderRadius: BorderRadius.circular(20),
+                        child: AspectRatio(
+                          aspectRatio: 6.2,
+                          child: CachedNetworkImage(
+                            imageUrl: channel.banner!,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 1280,
+                            errorWidget: (_, _, _) =>
+                                ColoredBox(color: context.ytChip),
+                          ),
                         ),
                       ),
-                    ],
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      IosDesign.titleMargin,
+                      18,
+                      IosDesign.titleMargin,
+                      6,
+                    ),
+                    child: Row(
+                      children: [
+                        ChannelAvatar(
+                          url: channel.avatar,
+                          name: channel.name ?? '',
+                          size: 80,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.6,
+                                  height: 1.12,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                [
+                                  if (channel.handle != null) channel.handle!,
+                                  if (channel.subscriberCountText != null)
+                                    channel.subscriberCountText!,
+                                ].join(' • '),
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  color: context.ytSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              IosPillButton(
+                                label: (_subscribed ?? false)
+                                    ? 'Suscrito'
+                                    : 'Suscribirse',
+                                icon: (_subscribed ?? false)
+                                    ? CupertinoIcons.checkmark_alt
+                                    : CupertinoIcons.plus,
+                                filled: !(_subscribed ?? false),
+                                onTap: _toggleSubscribe,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                for (final video in channel.page.videos)
-                  VideoCard(
-                    video: video,
-                    onTap: () => openWatch(context, video),
-                    onMenu: () => showVideoMenu(context, ref, video),
-                  ),
-                if (channel.page.shorts.isNotEmpty)
-                  ShortsShelf(
-                    shorts: channel.page.shorts,
-                    onTap: (i) => openShorts(context, channel.page.shorts, i),
-                  ),
-              ],
-            ),
+                  const SizedBox(height: 10),
+                  for (final video in channel.page.videos)
+                    VideoCard(
+                      video: video,
+                      onTap: () => openWatch(context, video),
+                      onMenu: () => showVideoMenu(context, ref, video),
+                    ),
+                  if (channel.page.shorts.isNotEmpty)
+                    ShortsShelf(
+                      shorts: channel.page.shorts,
+                      onTap: (i) => openShorts(context, channel.page.shorts, i),
+                    ),
+                  const SizedBox(height: 40),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -184,7 +200,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
         await ref.read(innerTubeProvider).subscribe(widget.channelId);
       }
     } catch (_) {
-      setState(() => _subscribed = was);
+      if (mounted) setState(() => _subscribed = was);
     }
   }
 }
