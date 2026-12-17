@@ -176,19 +176,15 @@ fun PocoyiAppUI(
         AppLog.breadcrumb(context, "7 primer frame presentado")
         delay(3000)
         AppLog.breadcrumb(context, "8 vivo tras 3 s")
-        // Backdrop diferido: arranque seguro (0.2.2 abrió así) y
-        // a los 3 s vivo entra el blur real tipo BitChord. El
-        // breadcrumb va ANTES de armar: si el GPU muere al
-        // activar, el startup.log lo dice exacto.
-        if (!backdropAllowed()) {
-            AppLog.breadcrumb(
-                context,
-                "9 activando backdrop diferido (solo blur)",
-            )
-            armBackdrop()
-            delay(1500)
-            AppLog.breadcrumb(context, "10 backdrop diferido vivo")
-        }
+        // SIN backdrop diferido: el log real de la 0.2.3 probó
+        // que activarlo a los 3 s (solo blur) mata el A07. En
+        // MediaTek/Mali el vidrio seguro es el de siempre y el
+        // backdrop solo entra si el usuario lo activa en
+        // Ajustes asumiendo el riesgo.
+        AppLog.breadcrumb(
+            context,
+            "9 vidrio estable (backdrop=${backdropAllowed()})",
+        )
     }
     val nav = remember { Navigator() }
     val homeState = remember { HomeState() }

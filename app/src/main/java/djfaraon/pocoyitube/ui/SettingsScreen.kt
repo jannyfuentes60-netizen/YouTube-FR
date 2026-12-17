@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import djfaraon.pocoyitube.AppLog
 import djfaraon.pocoyitube.core.Device
 import djfaraon.pocoyitube.core.GlassMode
 import djfaraon.pocoyitube.core.Prefs
@@ -139,18 +140,25 @@ fun SettingsScreen() {
                                     fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     when {
-                                        // En MediaTek/Mali el backdrop al
-                                        // primer frame cerró la app
-                                        // (0.2.0/0.2.1): desde la 0.2.3 el
-                                        // blur real entra solo, diferido
-                                        // a los 3 s de abrir. Apagado lo
-                                        // mata si se cierra.
+                                        // En MediaTek/Mali el backdrop
+                                        // cerró la app al primer frame
+                                        // (0.2.0/0.2.1) y también
+                                        // diferido a los 3 s (0.2.4,
+                                        // log real). Por defecto va el
+                                        // vidrio seguro translúcido;
+                                        // tocar Completo/Escarchado
+                                        // es opt-in con riesgo.
+                                        Device.isMediaTekMali &&
+                                            !Prefs.glassExplicit ->
+                                            "Seguro en tu equipo: vidrio translúcido " +
+                                                "sin blur. Tocar Completo o Escarchado " +
+                                                "activa el blur real, pero en este " +
+                                                "procesador puede cerrar la app"
                                         Device.isMediaTekMali &&
                                             Prefs.glassMode != GlassMode.OFF ->
-                                            "Blur real tipo BitChord: se activa solo " +
-                                                "a los 3 s de abrir (arranque seguro, " +
-                                                "sin refracción en este procesador). " +
-                                                "Si la app se cierra, pon Apagado"
+                                            "Blur real activado por ti (sin refracción " +
+                                                "en este procesador). Si la app se " +
+                                                "cierra, pon Apagado"
                                         Prefs.glassMode == GlassMode.FULL ->
                                             "Completo: blur y refracción"
                                         Prefs.glassMode == GlassMode.FROST ->
@@ -173,7 +181,12 @@ fun SettingsScreen() {
                                 GlassMode.FROST to "Escarchado",
                                 GlassMode.OFF to "Apagado",
                             ).forEach { (mode, label) ->
-                                val selected = Prefs.glassMode == mode
+                                // En MediaTek sin elección explícita
+                                // ninguna va marcada: el vidrio
+                                // activo es el seguro, no FULL.
+                                val selected = Prefs.glassMode == mode &&
+                                    !(Device.isMediaTekMali &&
+                                        !Prefs.glassExplicit)
                                 Box(
                                     Modifier.weight(1f).fillMaxSize()
                                         .clip(RoundedCornerShape(17.dp))
@@ -182,6 +195,20 @@ fun SettingsScreen() {
                                             else androidx.compose.ui.graphics.Color.Transparent
                                         )
                                         .pressable(scaleDown = 0.96f) {
+                                            if (Device.isMediaTekMali &&
+                                                mode != GlassMode.OFF
+                                            ) {
+                                                // Breadcrumb ANTES: si el
+                                                // backdrop mata el proceso
+                                                // al activarse, el log lo
+                                                // dice exacto.
+                                                AppLog.breadcrumb(
+                                                    context,
+                                                    "usuario activó backdrop " +
+                                                        "explícito ($mode) en " +
+                                                        "MediaTek/Mali",
+                                                )
+                                            }
                                             Prefs.setGlass(context, mode)
                                         },
                                     contentAlignment = Alignment.Center,
@@ -275,7 +302,7 @@ fun SettingsScreen() {
                     ) {
                         PocoyiLogo()
                         Spacer(Modifier.weight(1f))
-                        Text("0.2.3", color = pal.subtext, fontSize = 14.sp)
+                        Text("0.2.4", color = pal.subtext, fontSize = 14.sp)
                     }
                     Divider()
                     Text(

@@ -22,6 +22,6 @@ class PocoyiApp : Application() {
         )
         runCatching { DownloadManager.loadExisting(this) }
         AppLog.breadcrumb(this, "3 Application listo")
-        AppLog.log(this, "PocoyiTUBE 0.2.3 Kotlin (Application)")
+        AppLog.log(this, "PocoyiTUBE 0.2.4 Kotlin (Application)")
     }
 }

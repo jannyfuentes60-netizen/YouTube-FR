@@ -71,8 +71,8 @@ private val DarkPalette = YtPalette(
     glassTintStrong = Color.White.copy(alpha = 0.16f),
     glassSolid = Color(0xE61F1F1F),
     glassBorder = Color.White.copy(alpha = 0.14f),
-    glassSafeTop = Color(0xF22B2B2B),
-    glassSafeBottom = Color(0xE6181818),
+    glassSafeTop = Color(0xCC3A3A3A),
+    glassSafeBottom = Color(0xB81A1A1A),
 )
 
 private val LightPalette = YtPalette(
@@ -96,8 +96,8 @@ private val LightPalette = YtPalette(
     glassTintStrong = Color.White.copy(alpha = 0.60f),
     glassSolid = Color(0xF2FFFFFF),
     glassBorder = Color.Black.copy(alpha = 0.08f),
-    glassSafeTop = Color(0xF7FFFFFF),
-    glassSafeBottom = Color(0xE6F2F2F2),
+    glassSafeTop = Color(0xD9FFFFFF),
+    glassSafeBottom = Color(0xC7F2F2F2),
 )
 
 val LocalPalette = staticCompositionLocalOf<YtPalette> { DarkPalette }

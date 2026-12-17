@@ -193,12 +193,26 @@ object StreamResolver {
             add(ANDROID_VR to false)
             add(VISIONOS to false)
         }
+        val startedMs = System.currentTimeMillis()
         AppLog.playback(
             context,
             "resolve $videoId sesión=$hasSession force=$force",
         )
         val reasons = mutableListOf<String>()
         for ((client, auth) in ladder) {
+            // Deadline total: la escalera completa no puede
+            // colgar el reproductor minutos en 4G mala. Cada
+            // cliente ya trae timeouts propios; esto corta la
+            // suma y el error sale con lo que alcanzó a decir.
+            if (System.currentTimeMillis() - startedMs > 45_000) {
+                reasons += "timeout total 45 s"
+                AppLog.playback(
+                    context,
+                    "resolve $videoId timeout total tras " +
+                        "${System.currentTimeMillis() - startedMs}ms",
+                )
+                break
+            }
             val tag = "${client.name}${if (auth) "+sesión" else ""}"
             val resolved = runCatching {
                 fetchPlayer(context, videoId, client, auth)
@@ -223,6 +237,10 @@ object StreamResolver {
             val pick = streams.pick(1080)
             if (pick == null) {
                 reasons += "$tag: sin formatos reproducibles"
+                AppLog.playback(
+                    context,
+                    "resolve $videoId $tag sin formatos reproducibles",
+                )
                 continue
             }
             val (video, audio) = pick
@@ -249,12 +267,23 @@ object StreamResolver {
                     "audio=${audioProbe?.first}"
                 continue
             }
-            AppLog.playback(context, "resolve $videoId OK vía $tag")
+            AppLog.playback(
+                context,
+                "resolve $videoId OK vía $tag en " +
+                    "${System.currentTimeMillis() - startedMs}ms",
+            )
             cache[videoId] = streams
             return streams
         }
-        // Error EXACTO en pantalla: qué dijo cada cliente, no un
-        // genérico. Si es LOGIN_REQUIRED en todos, se ve.
+        // Error EXACTO en pantalla y en log: qué dijo cada
+        // cliente, no un genérico. Si es LOGIN_REQUIRED en
+        // todos (anónimo sin sesión), se ve y queda registrado.
+        AppLog.playback(
+            context,
+            "resolve $videoId FALLÓ en " +
+                "${System.currentTimeMillis() - startedMs}ms: " +
+                reasons.distinct().joinToString(" · "),
+        )
         error(
             "No se pudo obtener el stream. " +
                 reasons.distinct().joinToString(" · ")
@@ -290,7 +319,7 @@ object StreamResolver {
         )
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 12000; readTimeout = 15000
+            connectTimeout = 8000; readTimeout = 10000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("User-Agent", client.userAgent)
@@ -380,7 +409,7 @@ object StreamResolver {
         userAgent: String,
     ): Pair<Int, String> {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000; readTimeout = 10000
+            connectTimeout = 6000; readTimeout = 8000
             setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Range", "bytes=0-65535")
         }

@@ -14,9 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -46,14 +44,18 @@ import djfaraon.pocoyitube.core.Prefs
  * primer frame, cuando layerBackdrop graba la pantalla completa
  * y barra superior + barra inferior + pastilla + botón + aplican
  * RenderEffect (vibrancy+blur, lens en FULL) sobre esa capa.
- * La 0.2.2 arrancó segura sin backdrop y abrió, pero el vidrio
- * translúcido «nada que ver con el de BitChord». La 0.2.3 lo
- * intenta DIFERIDO: arranque seguro, y a los ~3 s vivo se arma
- * el backdrop real SOLO con blur (sin lens, sin vibrancy en
- * MediaTek), con breadcrumb antes/después: si truena, el
- * startup.log dice que fue al activar. En Ajustes, Apagado lo
- * mata del todo. En equipos no-MediaTek FULL sigue completo
- * desde el arranque.
+ * La 0.2.2 arrancó segura sin backdrop y abrió. La 0.2.3 lo
+ * intentó DIFERIDO a los ~3 s (solo blur) y el log real del
+ * A07 (SM-A075M, MT6789, 2026-12-17) lo condenó: dos arranques
+ * seguidos llegaron a «9 activando backdrop diferido» y nunca
+ * a «10 backdrop diferido vivo». El backdrop de Kyant0 mata el
+ * Mali aunque sea diferido y solo blur. Desde la 0.2.4 en
+ * MediaTek/Mali va APAGADO por defecto, sin activación
+ * automática: solo entra si el usuario lo activa explícito en
+ * Ajustes, con aviso de que puede cerrar la app. El vidrio por
+ * defecto ahí es el seguro mejorado (translúcido con highlight
+ * y borde con luz, sin shaders). En no-MediaTek FULL sigue
+ * completo desde el arranque.
  *
  * Modos (Prefs.glassMode): FULL = blur + refracción; FROST =
  * solo blur (escarchado); OFF = superficie sólida. API < 31 =
@@ -61,25 +63,15 @@ import djfaraon.pocoyitube.core.Prefs
  */
 val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 
-/**
- * Backdrop diferido armado (lo pone App a los ~3 s vivo, con
- * breadcrumb). Estado Compose: al armarse, la UI recompone y
- * layerBackdrop + drawBackdrop entran de una vez.
- */
-var backdropArmed by mutableStateOf(false)
-    private set
-
-fun armBackdrop() {
-    backdropArmed = true
-}
-
 /** ¿Se puede usar el backdrop real (capa grabada + RenderEffect)? */
 fun backdropAllowed(): Boolean {
     if (Prefs.glassMode == GlassMode.OFF) return false
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-    // En MediaTek/Mali: solo diferido (armado tras ~3 s vivo) o
-    // con elección explícita en Ajustes. Nunca al primer frame.
-    if (Device.isMediaTekMali && !Prefs.glassExplicit && !backdropArmed) {
+    // En MediaTek/Mali: SOLO con elección explícita en Ajustes.
+    // Ni al primer frame ni diferido: el log real de la 0.2.3
+    // probó que activar el backdrop (solo blur, a los 3 s)
+    // mata el proceso en el A07 sin dejar crash log Java.
+    if (Device.isMediaTekMali && !Prefs.glassExplicit) {
         return false
     }
     return true
@@ -152,33 +144,58 @@ fun Modifier.glass(
 @Composable
 private fun Modifier.safeGlass(shape: Shape, strong: Boolean): Modifier {
     val pal = palette
-    val top = if (strong) pal.glassSafeTop else pal.glassSafeTop.copy(alpha = 0.92f)
-    val bottom =
-        if (strong) pal.glassSafeBottom else pal.glassSafeBottom.copy(alpha = 0.86f)
-    val borderTop = if (pal.dark) {
-        Color.White.copy(alpha = 0.28f)
+    // Más translúcido que la 0.2.2 (que se veía plano): el
+    // contenido se insinúa detrás, con brillo diagonal tipo
+    // reflejo y borde con luz arriba. Sin blur real no hay
+    // escarchado, pero tampoco pastilla opaca de Temu.
+    val top = if (strong) pal.glassSafeTop.copy(alpha = 0.94f)
+    else pal.glassSafeTop
+    val bottom = if (strong) pal.glassSafeBottom.copy(alpha = 0.92f)
+    else pal.glassSafeBottom
+    val sheen = if (pal.dark) {
+        Color.White.copy(alpha = 0.16f)
     } else {
-        Color.White.copy(alpha = 0.90f)
+        Color.White.copy(alpha = 0.55f)
+    }
+    val borderTop = if (pal.dark) {
+        Color.White.copy(alpha = 0.42f)
+    } else {
+        Color.White.copy(alpha = 0.95f)
     }
     val borderBottom = if (pal.dark) {
-        Color.White.copy(alpha = 0.05f)
+        Color.White.copy(alpha = 0.06f)
     } else {
-        Color.Black.copy(alpha = 0.10f)
+        Color.Black.copy(alpha = 0.12f)
     }
     return this
         .shadow(
-            elevation = 10.dp,
+            elevation = 14.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color.Black.copy(alpha = 0.35f),
-            spotColor = Color.Black.copy(alpha = 0.35f),
+            ambientColor = Color.Black.copy(alpha = 0.40f),
+            spotColor = Color.Black.copy(alpha = 0.40f),
         )
         .background(
-            Brush.verticalGradient(listOf(top, bottom)),
+            Brush.verticalGradient(
+                0f to top,
+                0.45f to top.copy(alpha = top.alpha * 0.88f),
+                1f to bottom,
+            ),
+            shape,
+        )
+        .background(
+            Brush.linearGradient(
+                listOf(
+                    sheen,
+                    Color.Transparent,
+                    Color.Transparent,
+                    sheen.copy(alpha = sheen.alpha * 0.35f),
+                ),
+            ),
             shape,
         )
         .border(
-            width = 0.8.dp,
+            width = 1.dp,
             brush = Brush.verticalGradient(listOf(borderTop, borderBottom)),
             shape = shape,
         )
