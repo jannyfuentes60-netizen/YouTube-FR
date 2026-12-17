@@ -39,8 +39,42 @@ SteadyPageRoute<void> _iosRoute(Widget page) {
   );
 }
 
+/// Ruta del reproductor como el oficial: la página de video SUBE
+/// desde abajo (no desliza de lado ni corta seco) y al minimizar
+/// baja igual, revelando la pantalla anterior detrás (opaque:
+/// false) para que el arrastre hacia abajo siga el dedo 1:1 y se
+/// vea Inicio detrás, igual que YouTube.
+SteadyPageRoute<void> watchRoute(YtVideo video) {
+  return SteadyPageRoute<void>(
+    opaque: false,
+    pageBuilder: (_, _, _) => WatchPage(video: video),
+    transitionDuration: const Duration(milliseconds: 460),
+    reverseTransitionDuration: const Duration(milliseconds: 380),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: MornyeMotion.standardCurve,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      );
+    },
+  );
+}
+
 void openWatch(BuildContext context, YtVideo video) {
-  Navigator.of(context).push(_iosRoute(WatchPage(video: video)));
+  Navigator.of(context).push(watchRoute(video));
+}
+
+/// Video relacionado desde Watch: reemplaza con la misma subida
+/// desde abajo, como el oficial al picar un siguiente.
+void openWatchReplacement(BuildContext context, YtVideo video) {
+  Navigator.of(context).pushReplacement(watchRoute(video));
 }
 
 void openShorts(BuildContext context, List<YtVideo> shorts, int index) {

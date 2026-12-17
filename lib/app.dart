@@ -13,6 +13,7 @@ import 'features/settings.dart';
 import 'features/shorts.dart';
 import 'features/you.dart';
 import 'widgets/mornye_chrome.dart';
+import 'widgets/mornye_selection_pill.dart';
 import 'widgets/nav.dart';
 import 'widgets/pocoyi_loading.dart';
 import 'widgets/yt_widgets.dart';
@@ -387,155 +388,82 @@ class _BottomBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final textColor = context.ytText;
-    Widget destination({
-      required int index,
-      required Widget icon,
-      required Widget activeIcon,
-      required String label,
-    }) {
-      final selected = selectedIndex == index;
-      return Expanded(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onSelected(index),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                selected ? activeIcon : icon,
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: textColor,
-                  ),
+    // Barra inferior Mornye de verdad: vidrio de navegación con la
+    // MornyeSelectionPill viajera real (la lente que sigue el dedo
+    // y se estira, igual que Music), no una pastilla AnimatedAlign.
+    final labels = ['Inicio', 'Shorts', 'Crear', 'Suscripciones', 'Tú'];
+    Widget item(int index, bool selected) {
+      final icon = switch (index) {
+        0 => Icon(
+          selected ? Icons.home : Icons.home_outlined,
+          color: textColor,
+          size: 26,
+        ),
+        1 => ShortsIcon(size: 26, color: textColor, filled: selected),
+        2 => Container(
+          width: 40,
+          height: 28,
+          decoration: BoxDecoration(
+            border: Border.all(color: textColor, width: 1.6),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(Icons.add, color: textColor, size: 20),
+        ),
+        3 => Icon(
+          selected ? Icons.subscriptions : Icons.subscriptions_outlined,
+          color: textColor,
+          size: 26,
+        ),
+        _ =>
+          account?.connected == true
+              ? ChannelAvatar(
+                  url: account?.photoUrl,
+                  name: account?.name ?? '',
+                  size: 26,
+                )
+              : Icon(
+                  selected
+                      ? Icons.account_circle
+                      : Icons.account_circle_outlined,
+                  color: textColor,
+                  size: 26,
                 ),
-              ],
+      };
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          icon,
+          const SizedBox(height: 2),
+          Text(
+            index == 2 ? '' : labels[index],
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: textColor,
             ),
           ),
-        ),
+        ],
       );
     }
 
     return MornyeGlass.navigation(
       blurEnabled: true,
       radius: 32,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Stack(
-          children: [
-            // Pastilla deslizante 3D de Mornye detrás del destino
-            // activo (sin el botón central de crear).
-            if (selectedIndex != 2)
-              Positioned.fill(
-                child: AnimatedAlign(
-                  duration: const Duration(milliseconds: 420),
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment(-1 + (selectedIndex / 4) * 2, 0),
-                  child: FractionallySizedBox(
-                    widthFactor: 0.2,
-                    heightFactor: 1,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 2,
-                      ),
-                      child: MornyeGlass.navigation(
-                        blurEnabled: true,
-                        radius: 26,
-                        tintOpacity: context.isDark ? 0.22 : 0.35,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            Row(
-              children: [
-                destination(
-                  index: 0,
-                  icon: Icon(Icons.home_outlined, color: textColor, size: 26),
-                  activeIcon: Icon(Icons.home, color: textColor, size: 26),
-                  label: 'Inicio',
-                ),
-                destination(
-                  index: 1,
-                  icon: ShortsIcon(size: 26, color: textColor),
-                  activeIcon: ShortsIcon(
-                    size: 26,
-                    color: textColor,
-                    filled: true,
-                  ),
-                  label: 'Shorts',
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onSelected(2),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              border: Border.all(color: textColor, width: 1.6),
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Icon(Icons.add, color: textColor, size: 20),
-                          ),
-                          const SizedBox(height: 2),
-                          const Text('', style: TextStyle(fontSize: 10)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                destination(
-                  index: 3,
-                  icon: Icon(
-                    Icons.subscriptions_outlined,
-                    color: textColor,
-                    size: 26,
-                  ),
-                  activeIcon: Icon(
-                    Icons.subscriptions,
-                    color: textColor,
-                    size: 26,
-                  ),
-                  label: 'Suscripciones',
-                ),
-                destination(
-                  index: 4,
-                  icon: account?.connected == true
-                      ? ChannelAvatar(
-                          url: account?.photoUrl,
-                          name: account?.name ?? '',
-                          size: 26,
-                        )
-                      : Icon(
-                          Icons.account_circle_outlined,
-                          color: textColor,
-                          size: 26,
-                        ),
-                  activeIcon: account?.connected == true
-                      ? ChannelAvatar(
-                          url: account?.photoUrl,
-                          name: account?.name ?? '',
-                          size: 26,
-                        )
-                      : Icon(Icons.account_circle, color: textColor, size: 26),
-                  label: 'Tú',
-                ),
-              ],
-            ),
-          ],
+      highlightBorder: true,
+      child: MornyeSelectionPill(
+        labels: labels,
+        selectedIndex: selectedIndex == 2 ? 0 : selectedIndex,
+        onChanged: onSelected,
+        liquidInteraction: true,
+        restingFill: context.isDark
+            ? Colors.black.withValues(alpha: 0.42)
+            : null,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        itemBuilder: (context, index, selected) => ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: item(index, selected && selectedIndex != 2),
         ),
       ),
     );
@@ -559,65 +487,95 @@ class _MiniPlayer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final host = ref.read(hostProvider);
     final playing = state?.playing == true;
-    return MornyeGlassPanel.overlay(
-      radius: 18,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
+    final duration = state?.durationMs ?? 0;
+    final progress = duration > 0
+        ? ((state?.positionMs ?? 0) / duration).clamp(0.0, 1.0)
+        : 0.0;
+    // Como el oficial: deslizar el mini hacia abajo o al lado lo
+    // cierra; picarlo lo vuelve a subir expandiendo (ruta que
+    // sube desde abajo). Progreso fino rojo abajo.
+    return Dismissible(
+      key: ValueKey('mini-${video.id}'),
+      direction: DismissDirection.down,
+      onDismissed: (_) => onClose(),
+      child: MornyeGlassPanel.overlay(
+        radius: 18,
+        highlightBorder: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 96,
-                  height: 54,
-                  child: Image.network(
-                    video.thumbnailUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) =>
-                        ColoredBox(color: context.ytChip),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
                   children: [
-                    Text(
-                      video.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        width: 96,
+                        height: 54,
+                        child: Image.network(
+                          video.thumbnailUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              ColoredBox(color: context.ytChip),
+                        ),
                       ),
                     ),
-                    Text(
-                      video.channelName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.ytSecondary,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            video.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            video.channelName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.ytSecondary,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    IconButton(
+                      onPressed: () => playing ? host.pause() : host.resume(),
+                      icon: Icon(
+                        playing ? Icons.pause : Icons.play_arrow,
+                        color: context.ytText,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: onClose,
+                      icon: Icon(Icons.close, color: context.ytText),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: () => playing ? host.pause() : host.resume(),
-                icon: Icon(
-                  playing ? Icons.pause : Icons.play_arrow,
-                  color: context.ytText,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 7),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 2.5,
+                    backgroundColor: context.ytText.withValues(alpha: 0.18),
+                    valueColor: const AlwaysStoppedAnimation(YtColors.red),
+                  ),
                 ),
-              ),
-              IconButton(
-                onPressed: onClose,
-                icon: Icon(Icons.close, color: context.ytText),
               ),
             ],
           ),

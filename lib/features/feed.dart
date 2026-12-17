@@ -24,6 +24,46 @@ const homeChips = [
   'Aprendizaje',
 ];
 
+/// Título grande iOS que colapsa continuo con el scroll: el mismo
+/// texto sube y se hace chiquito hasta acomodarse arriba, sin
+/// aparecer de golpe. Escucha el ScrollController de la lista.
+class CollapsingLargeTitle extends StatelessWidget {
+  const CollapsingLargeTitle({
+    super.key,
+    required this.title,
+    required this.controller,
+  });
+  final String title;
+  final ScrollController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final offset = controller.hasClients ? controller.offset : 0.0;
+        final t = (offset / 64).clamp(0.0, 1.0);
+        final fontSize = 34 - 15 * t;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20, 6 - 2 * t, 20, 4 - 2 * t),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.6 + 0.3 * t,
+                height: 1.05,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key, required this.onLogin, this.onFirstLoadDone});
   final VoidCallback onLogin;
@@ -161,6 +201,7 @@ class _HomePageState extends ConsumerState<HomePage>
     final page = _page;
     return Column(
       children: [
+        CollapsingLargeTitle(title: 'Inicio', controller: _scroll),
         GlassChipsRow(
           chips: homeChips,
           selected: _chip,
@@ -379,31 +420,38 @@ class _SubscriptionsPageState extends ConsumerState<SubscriptionsPage>
         onAction: _load,
       );
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      color: context.ytText,
-      child: ListView.builder(
-        controller: _scroll,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 110),
-        itemCount: page.videos.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) return ChannelRow(channels: page.channels);
-          final video = page.videos[index - 1];
-          return VideoCard(
-            video: video,
-            onTap: () => openWatch(context, video),
-            onMenu: () => showVideoMenu(context, ref, video),
-            onChannelTap: video.channelId == null
-                ? null
-                : () => openChannel(
-                    context,
-                    video.channelId!,
-                    name: video.channelName,
-                  ),
-          );
-        },
-      ),
+    return Column(
+      children: [
+        CollapsingLargeTitle(title: 'Suscripciones', controller: _scroll),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            color: context.ytText,
+            child: ListView.builder(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 110),
+              itemCount: page.videos.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) return ChannelRow(channels: page.channels);
+                final video = page.videos[index - 1];
+                return VideoCard(
+                  video: video,
+                  onTap: () => openWatch(context, video),
+                  onMenu: () => showVideoMenu(context, ref, video),
+                  onChannelTap: video.channelId == null
+                      ? null
+                      : () => openChannel(
+                          context,
+                          video.channelId!,
+                          name: video.channelName,
+                        ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
