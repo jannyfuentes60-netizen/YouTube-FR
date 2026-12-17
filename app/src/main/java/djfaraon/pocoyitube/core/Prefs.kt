@@ -20,6 +20,15 @@ object Prefs {
         private set
     var glassMode by mutableStateOf(GlassMode.FULL)
         private set
+    /**
+     * true solo si el usuario eligió el modo de vidrio en Ajustes.
+     * En MediaTek/Mali (A07) el backdrop real (blur de shader
+     * sobre capa de pantalla completa) mató la app al abrir sin
+     * dejar log Java, así que ahí el vidrio arranca seguro y el
+     * backdrop solo entra con elección explícita del usuario.
+     */
+    var glassExplicit by mutableStateOf(false)
+        private set
     var backgroundPlayback by mutableStateOf(true)
         private set
     var pipAuto by mutableStateOf(true)
@@ -44,6 +53,8 @@ object Prefs {
         glassMode = runCatching {
             GlassMode.valueOf(p.getString("glass", "FULL") ?: "FULL")
         }.getOrDefault(GlassMode.FULL)
+        glassExplicit =
+            runCatching { p.getBoolean("glassExplicit", false) }.getOrDefault(false)
         backgroundPlayback =
             runCatching { p.getBoolean("background", true) }.getOrDefault(true)
         pipAuto = runCatching { p.getBoolean("pip", true) }.getOrDefault(true)
@@ -60,7 +71,12 @@ object Prefs {
         darkTheme = value; save(context) { putBoolean("dark", value) }
     }
     fun setGlass(context: Context, value: GlassMode) {
-        glassMode = value; save(context) { putString("glass", value.name) }
+        glassMode = value
+        glassExplicit = true
+        save(context) {
+            putString("glass", value.name)
+            putBoolean("glassExplicit", true)
+        }
     }
     fun setBackground(context: Context, value: Boolean) {
         backgroundPlayback = value; save(context) { putBoolean("background", value) }

@@ -43,6 +43,13 @@ data class YtPalette(
     /** Superficie sólida cuando el vidrio está apagado o API < 31. */
     val glassSolid: Color,
     val glassBorder: Color,
+    /**
+     * Vidrio SEGURO (sin backdrop): degradado translúcido con luz
+     * arriba y cuerpo abajo, para MediaTek/Mali y API < 31. Se
+     * dibuja normal, sin shader ni capa grabada.
+     */
+    val glassSafeTop: Color,
+    val glassSafeBottom: Color,
 )
 
 private val DarkPalette = YtPalette(
@@ -64,6 +71,8 @@ private val DarkPalette = YtPalette(
     glassTintStrong = Color.White.copy(alpha = 0.16f),
     glassSolid = Color(0xE61F1F1F),
     glassBorder = Color.White.copy(alpha = 0.14f),
+    glassSafeTop = Color(0xF22B2B2B),
+    glassSafeBottom = Color(0xE6181818),
 )
 
 private val LightPalette = YtPalette(
@@ -87,6 +96,8 @@ private val LightPalette = YtPalette(
     glassTintStrong = Color.White.copy(alpha = 0.60f),
     glassSolid = Color(0xF2FFFFFF),
     glassBorder = Color.Black.copy(alpha = 0.08f),
+    glassSafeTop = Color(0xF7FFFFFF),
+    glassSafeBottom = Color(0xE6F2F2F2),
 )
 
 val LocalPalette = staticCompositionLocalOf<YtPalette> { DarkPalette }

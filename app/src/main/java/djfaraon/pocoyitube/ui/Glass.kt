@@ -17,6 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -27,46 +30,52 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
+import djfaraon.pocoyitube.core.Device
 import djfaraon.pocoyitube.core.GlassMode
 import djfaraon.pocoyitube.core.Prefs
 
 /**
- * Liquid glass REAL con Backdrop de Kyant0 (el motor de
+ * Liquid glass con Backdrop de Kyant0 (el motor de
  * BitChord/Mornye): vibrancy + blur 8dp + lens 24dp/24dp con
  * depthEffect, highlight y sombra por defecto de la librería.
  *
- * Costo en gama baja (Galaxy A07): el vidrio va SOLO en barras,
- * pills, menús y miniplayer, nunca en cada tarjeta. El backdrop
- * raíz se crea una vez en App y viaja por CompositionLocal.
+ * PERO en MediaTek/Mali (Galaxy A07) eso mató la app al abrir en
+ * la 0.2.0 y la 0.2.1, sin crash log Java: muerte nativa/GPU al
+ * primer frame, cuando layerBackdrop graba la pantalla completa
+ * y barra superior + barra inferior + pastilla + botón + aplican
+ * RenderEffect (vibrancy+blur, lens en FULL) sobre esa capa.
+ * Quitar solo el lens no bastó, así que ahí el arranque es
+ * SEGURO: sin capa grabada ni drawBackdrop, vidrio translúcido
+ * con degradado, borde 3D y sombra dibujados normal. El backdrop
+ * real solo entra si el usuario lo activa en Ajustes
+ * (Prefs.glassExplicit), asumiendo el riesgo; y aun así sin lens
+ * en MediaTek. En equipos no-MediaTek FULL sigue completo.
  *
  * Modos (Prefs.glassMode): FULL = blur + refracción; FROST =
- * solo blur (escarchado); OFF o API < 31 = superficie sólida
- * translúcida sin backdrop (el blur de la librería exige API 31
- * y el lens API 33; abajo de eso no se registra la capa).
+ * solo blur (escarchado); OFF = superficie sólida. API < 31 =
+ * vidrio seguro (el blur exige API 31, el lens API 33).
  */
 val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 
-/**
- * El lens de Backdrop es un RuntimeShader AGSL (API 33+). En
- * MediaTek/Mali de gama baja (Galaxy A07, Helio G99) ese shader
- * es el sospechoso #1 del crash instantáneo de la 0.2.0 al abrir:
- * la primera composición dibuja barra superior + barra inferior
- * + pastilla + botón +, todos con lens. Ahí se queda blur +
- * vibrancy + highlight (vidrio escarchado real, sin refracción)
- * hasta tener el crash log que lo confirme o lo descarte.
- */
-private fun lensSafe(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-    val hw = (Build.HARDWARE + " " + Build.BOARD + " " +
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else "")
-        .lowercase()
-    return !(hw.contains("mt6") || hw.contains("mt8") ||
-        hw.contains("mediatek") || hw.contains("mali"))
+/** ¿Se puede usar el backdrop real (capa grabada + RenderEffect)? */
+fun backdropAllowed(): Boolean {
+    if (Prefs.glassMode == GlassMode.OFF) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    // En MediaTek/Mali solo con elección explícita en Ajustes.
+    if (Device.isMediaTekMali && !Prefs.glassExplicit) return false
+    return true
 }
 
 /** ¿Vale la pena registrar la capa de fondo para el vidrio? */
-fun glassLayerEnabled(): Boolean =
-    Prefs.glassMode != GlassMode.OFF && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+fun glassLayerEnabled(): Boolean = backdropAllowed()
+
+/**
+ * El lens es un RuntimeShader AGSL (API 33+): fuera en
+ * MediaTek/Mali siempre, aunque el usuario active el backdrop.
+ */
+private fun lensSafe(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !Device.isMediaTekMali
 
 /**
  * Modifier de vidrio. [shape] debe ser redondeada
@@ -82,12 +91,13 @@ fun Modifier.glass(
 ): Modifier {
     val pal = palette
     val mode = Prefs.glassMode
-    if (backdrop == null || mode == GlassMode.OFF ||
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-    ) {
+    if (mode == GlassMode.OFF) {
         return this
             .background(pal.glassSolid, shape)
             .border(0.5.dp, pal.glassBorder, shape)
+    }
+    if (backdrop == null || !backdropAllowed()) {
+        return safeGlass(shape, strong)
     }
     val tint = if (strong) pal.glassTintStrong else pal.glassTint
     return this.drawBackdrop(
@@ -104,6 +114,48 @@ fun Modifier.glass(
         shadow = { Shadow.Default },
         onDrawSurface = { drawRect(tint) },
     )
+}
+
+/**
+ * Vidrio seguro sin backdrop: sombra suave, degradado
+ * translúcido con luz arriba (highlight) y borde 3D en
+ * degradado (brillo arriba, caída abajo). Dibujo normal de
+ * Compose, cero shader: no puede matar el GPU al primer frame,
+ * pero se sigue viendo vidrio, no una pastilla plana.
+ */
+@Composable
+private fun Modifier.safeGlass(shape: Shape, strong: Boolean): Modifier {
+    val pal = palette
+    val top = if (strong) pal.glassSafeTop else pal.glassSafeTop.copy(alpha = 0.92f)
+    val bottom =
+        if (strong) pal.glassSafeBottom else pal.glassSafeBottom.copy(alpha = 0.86f)
+    val borderTop = if (pal.dark) {
+        Color.White.copy(alpha = 0.28f)
+    } else {
+        Color.White.copy(alpha = 0.90f)
+    }
+    val borderBottom = if (pal.dark) {
+        Color.White.copy(alpha = 0.05f)
+    } else {
+        Color.Black.copy(alpha = 0.10f)
+    }
+    return this
+        .shadow(
+            elevation = 10.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = 0.35f),
+            spotColor = Color.Black.copy(alpha = 0.35f),
+        )
+        .background(
+            Brush.verticalGradient(listOf(top, bottom)),
+            shape,
+        )
+        .border(
+            width = 0.8.dp,
+            brush = Brush.verticalGradient(listOf(borderTop, borderBottom)),
+            shape = shape,
+        )
 }
 
 /** Superficie de vidrio con contenido recortado a la forma. */

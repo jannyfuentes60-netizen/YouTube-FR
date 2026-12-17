@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import djfaraon.pocoyitube.AppLog
 import djfaraon.pocoyitube.core.InnerTube
 import djfaraon.pocoyitube.core.YtVideo
 import kotlinx.coroutines.Dispatchers
@@ -143,7 +144,13 @@ fun HomeScreen(state: HomeState) {
             try {
                 loadFirst()
                 state.loadedForAccount = connected
+                AppLog.breadcrumb(
+                    context,
+                    "Home cargado: ${state.videos.size} videos, " +
+                        "${state.shorts.size} shorts",
+                )
             } catch (e: Exception) {
+                AppLog.breadcrumb(context, "Home error: ${e.message}")
                 if (state.videos.isEmpty()) {
                     state.error = "No se pudo cargar Inicio. Revisa tu conexión."
                 } else {

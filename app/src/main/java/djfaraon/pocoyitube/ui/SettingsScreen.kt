@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import djfaraon.pocoyitube.core.Device
 import djfaraon.pocoyitube.core.GlassMode
 import djfaraon.pocoyitube.core.Prefs
 import djfaraon.pocoyitube.session.YouTubeSession
@@ -137,10 +138,26 @@ fun SettingsScreen() {
                                 Text("Vidrio liquid glass", color = pal.text,
                                     fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
                                 Text(
-                                    when (Prefs.glassMode) {
-                                        GlassMode.FULL -> "Completo: blur y refracción"
-                                        GlassMode.FROST -> "Escarchado: solo blur, más ligero"
-                                        GlassMode.OFF -> "Apagado: superficies sólidas"
+                                    when {
+                                        // En MediaTek/Mali el backdrop real
+                                        // cerró la app al abrir (0.2.0/0.2.1):
+                                        // arranca seguro y solo entra si el
+                                        // usuario lo toca aquí.
+                                        Device.isMediaTekMali &&
+                                            !Prefs.glassExplicit ->
+                                            "Seguro en tu equipo: vidrio translúcido " +
+                                                "sin blur. Toca Completo o Escarchado " +
+                                                "para activar el blur real (en este " +
+                                                "procesador puede cerrar la app)"
+                                        Device.isMediaTekMali &&
+                                            Prefs.glassMode == GlassMode.FULL ->
+                                            "Completo activado por ti: blur real, " +
+                                                "sin refracción en este procesador"
+                                        Prefs.glassMode == GlassMode.FULL ->
+                                            "Completo: blur y refracción"
+                                        Prefs.glassMode == GlassMode.FROST ->
+                                            "Escarchado: solo blur, más ligero"
+                                        else -> "Apagado: superficies sólidas"
                                     },
                                     color = pal.subtext, fontSize = 12.5.sp,
                                 )
@@ -158,7 +175,11 @@ fun SettingsScreen() {
                                 GlassMode.FROST to "Escarchado",
                                 GlassMode.OFF to "Apagado",
                             ).forEach { (mode, label) ->
-                                val selected = Prefs.glassMode == mode
+                                // En MediaTek sin elección explícita nada
+                                // va seleccionado: está en modo seguro y
+                                // tocar una opción es el opt-in al blur.
+                                val selected = Prefs.glassMode == mode &&
+                                    (Prefs.glassExplicit || !Device.isMediaTekMali)
                                 Box(
                                     Modifier.weight(1f).fillMaxSize()
                                         .clip(RoundedCornerShape(17.dp))
@@ -260,7 +281,7 @@ fun SettingsScreen() {
                     ) {
                         PocoyiLogo()
                         Spacer(Modifier.weight(1f))
-                        Text("0.2.1", color = pal.subtext, fontSize = 14.sp)
+                        Text("0.2.2", color = pal.subtext, fontSize = 14.sp)
                     }
                     Divider()
                     Text(

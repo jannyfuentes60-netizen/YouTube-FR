@@ -57,8 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.withFrameNanos
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import djfaraon.pocoyitube.AppLog
 import djfaraon.pocoyitube.core.Prefs
 import djfaraon.pocoyitube.core.YtVideo
 import djfaraon.pocoyitube.player.DownloadManager
@@ -160,6 +162,21 @@ fun PocoyiAppUI(
     onIntentConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Breadcrumb de primera composición (síncrono): si el GPU
+    // muere dibujando el primer frame, el archivo llega hasta aquí.
+    remember {
+        AppLog.breadcrumb(
+            context,
+            "6 primera composición (backdrop=${backdropAllowed()})",
+        )
+        true
+    }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        AppLog.breadcrumb(context, "7 primer frame presentado")
+        delay(3000)
+        AppLog.breadcrumb(context, "8 vivo tras 3 s")
+    }
     val nav = remember { Navigator() }
     val homeState = remember { HomeState() }
     val shortsState = remember { ShortsState() }
