@@ -210,7 +210,11 @@ fun ShortsScreen(state: ShortsState, active: Boolean) {
                 }
             } catch (e: Exception) {
                 if (token == playToken) {
-                    toast(context, "Este Short no se pudo reproducir")
+                    toast(
+                        context,
+                        "Este Short no se pudo reproducir: " +
+                            (e.message ?: e.javaClass.simpleName),
+                    )
                 }
             }
         }

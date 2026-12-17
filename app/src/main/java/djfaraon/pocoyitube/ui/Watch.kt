@@ -130,7 +130,9 @@ fun WatchScreen(video: YtVideo) {
                     if (already) PlayerEngine.positionMs() else 0,
                 )
             } catch (e: Exception) {
-                playError = "Este video no se pudo reproducir. Inténtalo otra vez."
+                // Error exacto (qué dijo cada cliente), no genérico.
+                playError = e.message
+                    ?: "Este video no se pudo reproducir (${e.javaClass.simpleName})."
             }
         }
     }

@@ -19,8 +19,8 @@ android {
         // 0.2.1: lens fuera en MediaTek (no bastó, siguió cerrando
         // sin crash log). 0.2.2: arranque seguro sin backdrop en
         // MediaTek/Mali + breadcrumb de arranque en Descargas.
-        versionCode = 2004
-        versionName = "0.2.2"
+        versionCode = 2005
+        versionName = "0.2.3"
     }
 
     splits {

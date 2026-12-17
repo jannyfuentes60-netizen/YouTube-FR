@@ -14,7 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -44,12 +46,14 @@ import djfaraon.pocoyitube.core.Prefs
  * primer frame, cuando layerBackdrop graba la pantalla completa
  * y barra superior + barra inferior + pastilla + botón + aplican
  * RenderEffect (vibrancy+blur, lens en FULL) sobre esa capa.
- * Quitar solo el lens no bastó, así que ahí el arranque es
- * SEGURO: sin capa grabada ni drawBackdrop, vidrio translúcido
- * con degradado, borde 3D y sombra dibujados normal. El backdrop
- * real solo entra si el usuario lo activa en Ajustes
- * (Prefs.glassExplicit), asumiendo el riesgo; y aun así sin lens
- * en MediaTek. En equipos no-MediaTek FULL sigue completo.
+ * La 0.2.2 arrancó segura sin backdrop y abrió, pero el vidrio
+ * translúcido «nada que ver con el de BitChord». La 0.2.3 lo
+ * intenta DIFERIDO: arranque seguro, y a los ~3 s vivo se arma
+ * el backdrop real SOLO con blur (sin lens, sin vibrancy en
+ * MediaTek), con breadcrumb antes/después: si truena, el
+ * startup.log dice que fue al activar. En Ajustes, Apagado lo
+ * mata del todo. En equipos no-MediaTek FULL sigue completo
+ * desde el arranque.
  *
  * Modos (Prefs.glassMode): FULL = blur + refracción; FROST =
  * solo blur (escarchado); OFF = superficie sólida. API < 31 =
@@ -57,12 +61,27 @@ import djfaraon.pocoyitube.core.Prefs
  */
 val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 
+/**
+ * Backdrop diferido armado (lo pone App a los ~3 s vivo, con
+ * breadcrumb). Estado Compose: al armarse, la UI recompone y
+ * layerBackdrop + drawBackdrop entran de una vez.
+ */
+var backdropArmed by mutableStateOf(false)
+    private set
+
+fun armBackdrop() {
+    backdropArmed = true
+}
+
 /** ¿Se puede usar el backdrop real (capa grabada + RenderEffect)? */
 fun backdropAllowed(): Boolean {
     if (Prefs.glassMode == GlassMode.OFF) return false
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-    // En MediaTek/Mali solo con elección explícita en Ajustes.
-    if (Device.isMediaTekMali && !Prefs.glassExplicit) return false
+    // En MediaTek/Mali: solo diferido (armado tras ~3 s vivo) o
+    // con elección explícita en Ajustes. Nunca al primer frame.
+    if (Device.isMediaTekMali && !Prefs.glassExplicit && !backdropArmed) {
+        return false
+    }
     return true
 }
 
@@ -104,10 +123,17 @@ fun Modifier.glass(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            vibrancy()
-            blur(8.dp.toPx())
-            if (mode == GlassMode.FULL && lensSafe()) {
-                lens(24.dp.toPx(), 24.dp.toPx(), depthEffect = true)
+            if (Device.isMediaTekMali) {
+                // Solo blur, fuerte y translúcido tipo BitChord:
+                // sin vibrancy ni lens (menos shaders sobre el
+                // Mali; el lens ya probó matar el arranque).
+                blur(16.dp.toPx())
+            } else {
+                vibrancy()
+                blur(12.dp.toPx())
+                if (mode == GlassMode.FULL && lensSafe()) {
+                    lens(24.dp.toPx(), 24.dp.toPx(), depthEffect = true)
+                }
             }
         },
         highlight = { Highlight.Default },

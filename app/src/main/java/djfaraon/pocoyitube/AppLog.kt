@@ -35,10 +35,12 @@ object AppLog {
     private const val TAG = "PocoyiTUBE"
     private const val STARTUP_NAME = "pocoyitube-startup.log"
     private const val CRASH_NAME = "pocoyitube-crash.log"
+    private const val PLAYBACK_NAME = "pocoyitube-playback.log"
     private var installed = false
 
     private val lock = Any()
     private val stages = mutableListOf<String>()
+    private val playbackLines = mutableListOf<String>()
     private var startElapsed = 0L
     /** Uri de MediaStore ya resuelta por archivo (evita re-consultar). */
     private val mediaUris = mutableMapOf<String, Uri>()
@@ -76,6 +78,31 @@ object AppLog {
             Log.d(TAG, "breadcrumb: $stage")
             writeExternal(app, STARTUP_NAME, text)
             writeDownloads(app, STARTUP_NAME, text)
+        }
+    }
+
+    /**
+     * Breadcrumb de reproducción en
+     * Descargas/PocoyiTUBE/pocoyitube-playback.log (+ respaldo):
+     * cada intento de resolve (cliente, status, sonda HTTP),
+     * cada play y cada error de ExoPlayer con su código. La
+     * 0.2.2 abría pero «no se reproduce nada» y el error en
+     * pantalla era genérico: esto deja la causa exacta mandable.
+     * Nunca URLs completas ni cookies/tokens.
+     */
+    fun playback(context: Context, line: String) {
+        val app = context.applicationContext
+        synchronized(lock) {
+            playbackLines += "${stamp()} $line"
+            while (playbackLines.size > 120) playbackLines.removeAt(0)
+            val text = buildString {
+                appendLine("PocoyiTUBE reproducción v${versionName(app)}")
+                appendLine(Device.describe())
+                playbackLines.forEach { appendLine(it) }
+            }
+            Log.d(TAG, "playback: $line")
+            writeExternal(app, PLAYBACK_NAME, text)
+            writeDownloads(app, PLAYBACK_NAME, text)
         }
     }
 

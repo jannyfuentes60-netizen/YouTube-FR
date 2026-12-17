@@ -139,20 +139,18 @@ fun SettingsScreen() {
                                     fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     when {
-                                        // En MediaTek/Mali el backdrop real
-                                        // cerró la app al abrir (0.2.0/0.2.1):
-                                        // arranca seguro y solo entra si el
-                                        // usuario lo toca aquí.
+                                        // En MediaTek/Mali el backdrop al
+                                        // primer frame cerró la app
+                                        // (0.2.0/0.2.1): desde la 0.2.3 el
+                                        // blur real entra solo, diferido
+                                        // a los 3 s de abrir. Apagado lo
+                                        // mata si se cierra.
                                         Device.isMediaTekMali &&
-                                            !Prefs.glassExplicit ->
-                                            "Seguro en tu equipo: vidrio translúcido " +
-                                                "sin blur. Toca Completo o Escarchado " +
-                                                "para activar el blur real (en este " +
-                                                "procesador puede cerrar la app)"
-                                        Device.isMediaTekMali &&
-                                            Prefs.glassMode == GlassMode.FULL ->
-                                            "Completo activado por ti: blur real, " +
-                                                "sin refracción en este procesador"
+                                            Prefs.glassMode != GlassMode.OFF ->
+                                            "Blur real tipo BitChord: se activa solo " +
+                                                "a los 3 s de abrir (arranque seguro, " +
+                                                "sin refracción en este procesador). " +
+                                                "Si la app se cierra, pon Apagado"
                                         Prefs.glassMode == GlassMode.FULL ->
                                             "Completo: blur y refracción"
                                         Prefs.glassMode == GlassMode.FROST ->
@@ -175,11 +173,7 @@ fun SettingsScreen() {
                                 GlassMode.FROST to "Escarchado",
                                 GlassMode.OFF to "Apagado",
                             ).forEach { (mode, label) ->
-                                // En MediaTek sin elección explícita nada
-                                // va seleccionado: está en modo seguro y
-                                // tocar una opción es el opt-in al blur.
-                                val selected = Prefs.glassMode == mode &&
-                                    (Prefs.glassExplicit || !Device.isMediaTekMali)
+                                val selected = Prefs.glassMode == mode
                                 Box(
                                     Modifier.weight(1f).fillMaxSize()
                                         .clip(RoundedCornerShape(17.dp))
@@ -281,7 +275,7 @@ fun SettingsScreen() {
                     ) {
                         PocoyiLogo()
                         Spacer(Modifier.weight(1f))
-                        Text("0.2.2", color = pal.subtext, fontSize = 14.sp)
+                        Text("0.2.3", color = pal.subtext, fontSize = 14.sp)
                     }
                     Divider()
                     Text(

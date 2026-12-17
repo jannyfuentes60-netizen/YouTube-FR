@@ -173,58 +173,91 @@ object StreamResolver {
     ): ResolvedStreams {
         if (!force) cached(videoId)?.let { return it }
         val hasSession = YouTubeSession.isConnected(context)
+        // Con sesión, primero con sesión: en la red del teléfono
+        // el anónimo puede caer en LOGIN_REQUIRED («confirma que
+        // no eres un bot») aunque desde otra IP dé OK, y la
+        // cuenta ya probó jalar en su equipo (feed/login). Sin
+        // sesión, la ruta anónima probada en vivo. VR/VISIONOS
+        // también con sesión antes que anónimos.
         val ladder = buildList {
-            add(IOS to false)
-            add(ANDROID to false)
             if (hasSession) {
                 add(ANDROID to true)
                 add(IOS to true)
             }
+            add(IOS to false)
+            add(ANDROID to false)
+            if (hasSession) {
+                add(VISIONOS to true)
+                add(ANDROID_VR to true)
+            }
             add(ANDROID_VR to false)
             add(VISIONOS to false)
         }
-        var lastReason = ""
+        AppLog.playback(
+            context,
+            "resolve $videoId sesión=$hasSession force=$force",
+        )
+        val reasons = mutableListOf<String>()
         for ((client, auth) in ladder) {
+            val tag = "${client.name}${if (auth) "+sesión" else ""}"
             val resolved = runCatching {
                 fetchPlayer(context, videoId, client, auth)
             }.onFailure {
-                AppLog.log(context, "resolve $videoId ${client.name} " +
-                    "auth=$auth falló: ${it.message}")
+                reasons += "$tag: ${it.javaClass.simpleName} ${it.message}"
+                AppLog.playback(
+                    context,
+                    "resolve $videoId $tag excepción: " +
+                        "${it.javaClass.simpleName} ${it.message}",
+                )
             }.getOrNull() ?: continue
-            if (resolved == null) continue
             val (streams, reason) = resolved
             if (streams == null) {
-                lastReason = reason
-                AppLog.log(context, "resolve $videoId ${client.name} " +
-                    "auth=$auth sin streams: $reason")
+                reasons += "$tag: $reason"
+                AppLog.playback(
+                    context, "resolve $videoId $tag sin streams: $reason",
+                )
                 continue
             }
             // Probe Range de lo que se va a reproducir (tope 1080 por
             // defecto de Prefs; el probe valida la URL, no la calidad).
             val pick = streams.pick(1080)
             if (pick == null) {
-                lastReason = "sin formatos reproducibles"
+                reasons += "$tag: sin formatos reproducibles"
                 continue
             }
             val (video, audio) = pick
             val ua = client.userAgent
-            val videoOk = probeRange(video.url, ua)
-            val audioOk = audio == null || probeRange(audio.url, ua)
+            val videoProbe = probeRange(video.url, ua)
+            val audioProbe = audio?.let { probeRange(it.url, ua) }
+            AppLog.playback(
+                context,
+                "resolve $videoId $tag pick video itag=${video.itag} " +
+                    "${video.height}p sonda=${videoProbe.first}" +
+                    (if (videoProbe.second.isNotEmpty()) {
+                        " (${videoProbe.second})"
+                    } else {
+                        ""
+                    }) +
+                    " audio itag=${audio?.itag} sonda=${audioProbe?.first}" +
+                    " alturas=${streams.heights()}",
+            )
+            val videoOk = videoProbe.first == 206 || videoProbe.first == 200
+            val audioOk = audioProbe == null ||
+                audioProbe.first == 206 || audioProbe.first == 200
             if (!videoOk || !audioOk) {
-                lastReason = "el stream no respondió (probe Range)"
-                AppLog.log(context, "resolve $videoId ${client.name} " +
-                    "probe falló video=$videoOk audio=$audioOk")
+                reasons += "$tag: sonda Range video=${videoProbe.first} " +
+                    "audio=${audioProbe?.first}"
                 continue
             }
-            AppLog.log(context, "resolve $videoId OK vía ${client.name} " +
-                "auth=$auth alturas=${streams.heights()}")
+            AppLog.playback(context, "resolve $videoId OK vía $tag")
             cache[videoId] = streams
             return streams
         }
+        // Error EXACTO en pantalla: qué dijo cada cliente, no un
+        // genérico. Si es LOGIN_REQUIRED en todos, se ve.
         error(
-            "No se pudo obtener el stream de este video. " +
-                "Puede estar restringido por edad, región o no disponible." +
-                if (lastReason.isNotEmpty()) " ($lastReason)" else ""
+            "No se pudo obtener el stream. " +
+                reasons.distinct().joinToString(" · ")
         )
     }
 
@@ -282,10 +315,12 @@ object StreamResolver {
         }
         val status = root.optJSONObject("playabilityStatus")
         val statusName = status?.optString("status").orEmpty()
+        val statusReason = status?.optString("reason")
+            ?.takeIf { it.isNotBlank() }.orEmpty()
         val streaming = root.optJSONObject("streamingData")
         if (streaming == null) {
-            val reason = status?.optString("reason")
-                ?.takeIf { it.isNotBlank() } ?: statusName
+            val reason = listOf(statusName, statusReason)
+                .filter { it.isNotBlank() }.joinToString(": ")
             return null to reason.ifBlank { "sin streamingData" }
         }
         fun formats(key: String): List<StreamFormat> {
@@ -324,14 +359,26 @@ object StreamResolver {
             clientUsed = client.name + if (auth) "+sesión" else "",
         )
         if (streams.pick(2160) == null) {
-            return null to (status?.optString("reason")
-                ?.takeIf { it.isNotBlank() } ?: "sin formatos con URL directa")
+            val total = streaming.optJSONArray("adaptiveFormats")?.length() ?: 0
+            return null to listOf(
+                statusName,
+                statusReason,
+                "adaptivos directos=${adaptive.size}/$total",
+            ).filter { it.isNotBlank() }.joinToString(": ")
         }
         return streams to ""
     }
 
-    /** Range bytes=0-65535: 206 (o 200) con bytes = URL viva. */
-    internal fun probeRange(url: String, userAgent: String): Boolean {
+    /**
+     * Range bytes=0-65535 con el UA del cliente que resolvió:
+     * devuelve (HTTP, detalle). 206/200 con bytes = URL viva.
+     * El código exacto va al log de reproducción: un 403 aquí
+     * dice otra cosa que un timeout.
+     */
+    internal fun probeRange(
+        url: String,
+        userAgent: String,
+    ): Pair<Int, String> {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 8000; readTimeout = 10000
             setRequestProperty("User-Agent", userAgent)
@@ -339,10 +386,16 @@ object StreamResolver {
         }
         return try {
             val code = conn.responseCode
-            if (code != 206 && code != 200) false
-            else conn.inputStream.use { it.read(ByteArray(8192)) > 0 }
-        } catch (_: Exception) {
-            false
+            if (code != 206 && code != 200) {
+                code to conn.responseMessage.orEmpty()
+            } else {
+                val read = conn.inputStream.use {
+                    it.read(ByteArray(8192))
+                }
+                if (read > 0) code to "" else code to "sin bytes"
+            }
+        } catch (e: Exception) {
+            0 to "${e.javaClass.simpleName} ${e.message.orEmpty()}"
         } finally {
             conn.disconnect()
         }
