@@ -59,9 +59,15 @@ object YouTubeSession {
         val connected = cookieHeader(context) != null
         return Account(
             connected = connected,
-            name = if (connected) p.getString(KEY_NAME, null) else null,
-            photoUrl = if (connected) p.getString(KEY_PHOTO, null) else null,
-            handle = if (connected) p.getString(KEY_HANDLE, null) else null,
+            name = if (connected) {
+                runCatching { p.getString(KEY_NAME, null) }.getOrNull()
+            } else null,
+            photoUrl = if (connected) {
+                runCatching { p.getString(KEY_PHOTO, null) }.getOrNull()
+            } else null,
+            handle = if (connected) {
+                runCatching { p.getString(KEY_HANDLE, null) }.getOrNull()
+            } else null,
         )
     }
 
@@ -438,8 +444,13 @@ object YouTubeSession {
 
     private fun cookieHeader(context: Context): String? {
         val p = prefs(context)
-        val encrypted = p.getString(KEY_COOKIES, null) ?: return null
-        val iv = p.getString(KEY_IV, null) ?: return null
+        // getString fuera del runCatching tronaba si un dato
+        // heredado traía otro tipo: todo adentro, sesión ilegible
+        // = sin sesión, jamás crash al abrir.
+        val encrypted = runCatching { p.getString(KEY_COOKIES, null) }
+            .getOrNull() ?: return null
+        val iv = runCatching { p.getString(KEY_IV, null) }
+            .getOrNull() ?: return null
         return runCatching {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(

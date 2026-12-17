@@ -15,7 +15,7 @@ import djfaraon.pocoyitube.ui.PocoyiAppUI
 import djfaraon.pocoyitube.ui.extractVideoId
 
 /**
- * PocoyiTUBE (YouTube general) 0.2.0, Kotlin nativo.
+ * PocoyiTUBE (YouTube general) 0.2.1, Kotlin nativo.
  * Edge-to-edge, PiP 16:9 e intents SEND/VIEW de YouTube que
  * abren el video directo en Watch.
  */
@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Prefs.load(this)
-        AppLog.log(this, "PocoyiTUBE 0.2.0 Kotlin inicia")
+        AppLog.log(this, "PocoyiTUBE 0.2.1 Kotlin inicia")
         intentVideoId.value = videoIdFromIntent(intent)
         setContent {
             PocoyiAppUI(

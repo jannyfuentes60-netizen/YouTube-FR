@@ -16,8 +16,9 @@ android {
         minSdk = 24
         targetSdk = 36
         // 0.1.0 Flutter era 2001 (arm64). 0.2.0 Kotlin: 2002.
-        versionCode = 2002
-        versionName = "0.2.0"
+        // 0.2.1: fix crash al abrir en A07.
+        versionCode = 2003
+        versionName = "0.2.1"
     }
 
     splits {

@@ -36,14 +36,20 @@ object Prefs {
         if (loaded) return
         loaded = true
         val p = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-        darkTheme = p.getBoolean("dark", true)
+        // Defensivo ante datos heredados de la 0.1.0 Flutter: un
+        // valor guardado con otro tipo hace que getBoolean/getInt
+        // lancen ClassCastException y la app no abra. Cada lectura
+        // cae a su default si el tipo no coincide.
+        darkTheme = runCatching { p.getBoolean("dark", true) }.getOrDefault(true)
         glassMode = runCatching {
             GlassMode.valueOf(p.getString("glass", "FULL") ?: "FULL")
         }.getOrDefault(GlassMode.FULL)
-        backgroundPlayback = p.getBoolean("background", true)
-        pipAuto = p.getBoolean("pip", true)
-        autoplayNext = p.getBoolean("autoplay", true)
-        qualityCap = p.getInt("qualityCap", 1080)
+        backgroundPlayback =
+            runCatching { p.getBoolean("background", true) }.getOrDefault(true)
+        pipAuto = runCatching { p.getBoolean("pip", true) }.getOrDefault(true)
+        autoplayNext =
+            runCatching { p.getBoolean("autoplay", true) }.getOrDefault(true)
+        qualityCap = runCatching { p.getInt("qualityCap", 1080) }.getOrDefault(1080)
     }
 
     private fun save(context: Context, block: android.content.SharedPreferences.Editor.() -> Unit) {
@@ -72,7 +78,9 @@ object Prefs {
     // Historial de búsqueda local.
     fun searchHistory(context: Context): List<String> =
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-            .getString("searchHistory", "")
+            .let { p ->
+                runCatching { p.getString("searchHistory", "") }.getOrNull()
+            }
             ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
 
     fun addSearchHistory(context: Context, query: String) {

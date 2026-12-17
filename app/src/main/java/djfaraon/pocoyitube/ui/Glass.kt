@@ -46,6 +46,24 @@ import djfaraon.pocoyitube.core.Prefs
  */
 val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 
+/**
+ * El lens de Backdrop es un RuntimeShader AGSL (API 33+). En
+ * MediaTek/Mali de gama baja (Galaxy A07, Helio G99) ese shader
+ * es el sospechoso #1 del crash instantáneo de la 0.2.0 al abrir:
+ * la primera composición dibuja barra superior + barra inferior
+ * + pastilla + botón +, todos con lens. Ahí se queda blur +
+ * vibrancy + highlight (vidrio escarchado real, sin refracción)
+ * hasta tener el crash log que lo confirme o lo descarte.
+ */
+private fun lensSafe(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    val hw = (Build.HARDWARE + " " + Build.BOARD + " " +
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else "")
+        .lowercase()
+    return !(hw.contains("mt6") || hw.contains("mt8") ||
+        hw.contains("mediatek") || hw.contains("mali"))
+}
+
 /** ¿Vale la pena registrar la capa de fondo para el vidrio? */
 fun glassLayerEnabled(): Boolean =
     Prefs.glassMode != GlassMode.OFF && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -78,7 +96,7 @@ fun Modifier.glass(
         effects = {
             vibrancy()
             blur(8.dp.toPx())
-            if (mode == GlassMode.FULL) {
+            if (mode == GlassMode.FULL && lensSafe()) {
                 lens(24.dp.toPx(), 24.dp.toPx(), depthEffect = true)
             }
         },

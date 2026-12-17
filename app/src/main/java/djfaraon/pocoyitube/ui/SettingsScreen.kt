@@ -260,7 +260,7 @@ fun SettingsScreen() {
                     ) {
                         PocoyiLogo()
                         Spacer(Modifier.weight(1f))
-                        Text("0.2.0", color = pal.subtext, fontSize = 14.sp)
+                        Text("0.2.1", color = pal.subtext, fontSize = 14.sp)
                     }
                     Divider()
                     Text(
