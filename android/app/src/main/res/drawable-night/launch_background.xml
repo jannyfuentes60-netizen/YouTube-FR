@@ -4,7 +4,11 @@
      haya flash blanco ni pantalla trabada al abrir. En cuanto
      Flutter pinta, entra la pantalla de carga con mensajes. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#0F0F0F" />
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#0F0F0F" />
+        </shape>
+    </item>
     <item
         android:width="96dp"
         android:height="96dp"
