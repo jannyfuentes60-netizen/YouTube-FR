@@ -45,13 +45,13 @@ private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
 private fun PathBuilder.roundRect(x: Float, y: Float, w: Float, h: Float, r: Float) {
     moveTo(x + r, y)
     lineTo(x + w - r, y)
-    quadraticTo(x + w, y, x + w, y + r)
+    quadTo(x + w, y, x + w, y + r)
     lineTo(x + w, y + h - r)
-    quadraticTo(x + w, y + h, x + w - r, y + h)
+    quadTo(x + w, y + h, x + w - r, y + h)
     lineTo(x + r, y + h)
-    quadraticTo(x, y + h, x, y + h - r)
+    quadTo(x, y + h, x, y + h - r)
     lineTo(x, y + r)
-    quadraticTo(x, y, x + r, y)
+    quadTo(x, y, x + r, y)
     close()
 }
 
@@ -85,7 +85,7 @@ private fun PathBuilder.subsPath() {
     // Dos rectángulos encimados con play, como el oficial.
     moveTo(7.5f, 3.8f)
     lineTo(18.5f, 3.8f)
-    quadraticTo(20.5f, 3.8f, 20.5f, 5.8f)
+    quadTo(20.5f, 3.8f, 20.5f, 5.8f)
     lineTo(20.5f, 15f)
     roundRect(3.5f, 7f, 14f, 13.2f, 2.5f)
     playTriangle(10.8f, 13.6f, 3.2f)
@@ -307,9 +307,9 @@ object YtIcons {
     val Logout = icon("logout") {
         moveTo(15f, 4f)
         lineTo(19f, 4f)
-        quadraticTo(20.5f, 4f, 20.5f, 5.5f)
+        quadTo(20.5f, 4f, 20.5f, 5.5f)
         lineTo(20.5f, 18.5f)
-        quadraticTo(20.5f, 20f, 19f, 20f)
+        quadTo(20.5f, 20f, 19f, 20f)
         lineTo(15f, 20f)
         moveTo(10.5f, 8f); lineTo(15.5f, 12f); lineTo(10.5f, 16f)
         moveTo(15.5f, 12f); lineTo(3.5f, 12f)
@@ -325,9 +325,9 @@ object YtIcons {
         moveTo(12f, 15.5f); lineTo(12f, 4f)
         moveTo(7.2f, 8.2f); lineTo(12f, 3.5f); lineTo(16.8f, 8.2f)
         moveTo(4f, 16f); lineTo(4f, 19f)
-        quadraticTo(4f, 20.5f, 5.5f, 20.5f)
+        quadTo(4f, 20.5f, 5.5f, 20.5f)
         lineTo(18.5f, 20.5f)
-        quadraticTo(20f, 20.5f, 20f, 19f)
+        quadTo(20f, 20.5f, 20f, 19f)
         lineTo(20f, 16f)
     }
     val Clock = icon("clock") {
