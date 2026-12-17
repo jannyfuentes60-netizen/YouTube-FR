@@ -671,9 +671,9 @@ fun GlassSheet(
 fun MenuRow(
     icon: ImageVector,
     label: String,
-    onClick: () -> Unit,
     subtitle: String? = null,
     trailing: @Composable (() -> Unit)? = null,
+    onClick: () -> Unit,
 ) {
     val pal = palette
     Row(

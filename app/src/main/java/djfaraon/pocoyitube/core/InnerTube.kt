@@ -215,10 +215,10 @@ internal fun findAll(root: Any?, key: String, depth: Int = 0): List<Any?> {
     when (root) {
         is JSONObject -> {
             if (root.has(key)) out.add(root.get(key))
-            root.keys().forEach { out += findAll(root.get(it), key, depth + 1) }
+            root.keys().forEach { out.addAll(findAll(root.get(it), key, depth + 1)) }
         }
         is JSONArray -> for (i in 0 until root.length()) {
-            out += findAll(root.get(i), key, depth + 1)
+            out.addAll(findAll(root.get(i), key, depth + 1))
         }
     }
     return out
