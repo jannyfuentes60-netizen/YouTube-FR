@@ -1,0 +1,31 @@
+name: pocoyitube
+description: "PocoyiTUBE — YouTube general con liquid glass estilo BitChord/Mornye. App nueva y separada de PocoyiTUBE Music."
+publish_to: 'none'
+# Primera prueba: 0.1.0+1 (arm64 = 2001 con --split-per-abi).
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+  flutter: ">=3.41.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^3.5.0
+  cached_network_image: ^4.1.1
+  dio: ^5.9.0
+  shared_preferences: ^2.5.3
+  # EL VIDRIO, DE VERDAD: el mismo paquete y versión que PocoyiTUBE
+  # Music / Mornye.
+  liquid_glass_widgets: 1.23.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  shaders:
+    - assets/shaders/mornye_selection_mask.frag
