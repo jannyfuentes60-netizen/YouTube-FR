@@ -271,19 +271,29 @@ internal fun browseIdOf(runsNode: Any?): String? {
 }
 
 internal fun shortViews(raw: String): String? {
-    if (raw.isEmpty()) return null
+    if (raw.isBlank()) return null
+    // Ya viene corto del servidor («92 mil visualizaciones»,
+    // «6,2 M de visualizaciones»): solo se cambia la palabra.
+    if (raw.contains("mil") || raw.contains(" M") || raw.contains(" K")) {
+        return raw.replace("visualizaciones", "vistas").trim()
+    }
     val digits = raw.replace(Regex("[^0-9]"), "")
-    if (digits.length < 7) {
+    if (digits.isEmpty()) {
         return raw.replace("visualizaciones", "vistas").trim()
     }
     val value = digits.toLongOrNull() ?: return raw
-    fun fmt(v: Double): String =
-        (if (v >= 100) "%.0f".format(v) else "%.1f".format(v))
+    // Como el oficial: millones con un decimal coma (6,2 M) y
+    // miles sin decimal (92 mil), truncando, no redondeando.
+    fun fmt(v: Double): String {
+        val truncated = if (v >= 100) Math.floor(v) else Math.floor(v * 10) / 10
+        return (if (v >= 100) "%.0f".format(truncated) else "%.1f".format(truncated))
             .replace(".", ",").removeSuffix(",0")
+    }
     return when {
         value >= 1_000_000_000 -> "${fmt(value / 1e9)} mil M de vistas"
         value >= 1_000_000 -> "${fmt(value / 1e6)} M de vistas"
-        value >= 1_000 -> "${Math.round(value / 1000.0)} mil vistas"
+        value >= 1_000 -> "${value / 1_000} mil vistas"
+        value == 1L -> "1 vista"
         else -> "$value vistas"
     }
 }
