@@ -1,16 +1,8 @@
 name: Build PocoyiTUBE APK
 
-# PocoyiTUBE (YouTube general) 0.2.0 Kotlin nativo.
-# Solo carril de prueba: push a main -> build -> pre-release
-# «prueba» recreado. Sin carril oficial (publicar oficial lo
-# ordena Linejaque aparte).
-# La firma fija NO vive en el repo: el APK sale con la firma debug
-# del runner y se re-firma en local antes de entregar (warning
-# esperado abajo, no es fallo).
-
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -23,64 +15,77 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Flutter 3.47.9
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: 'stable'
+          cache: true
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
+
+      - name: Restore keystore (firma fija)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            echo "Firma fija restaurada."
+          else
+            echo "::warning::Falta el secreto KEYSTORE_BASE64: el APK saldrá con firma debug del runner, NO entregable."
+          fi
+
+      - name: Install Android SDK platform
+        run: |
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" || true
 
       - name: Icono (binario fuera del repo)
         run: |
-          # El push por MCP solo lleva texto: el icono de agua
-          # provisional (el de PocoyiTUBE Music) se baja de su repo
-          # público. El gradle-wrapper.jar NO se baja de Music (ahí
-          # no existe, dio 404 el 2026-12-17): Gradle se baja de la
-          # fuente oficial y genera el wrapper.
           BASE=https://raw.githubusercontent.com/jannyfuentes60-netizen/PocoyiTUBE-Music/flutter-2.0
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            mkdir -p "app/src/main/res/mipmap-$d"
+            mkdir -p "android/app/src/main/res/mipmap-$d"
             curl -fsSL "$BASE/android/app/src/main/res/mipmap-$d/ic_launcher.png" \
-              -o "app/src/main/res/mipmap-$d/ic_launcher.png"
+              -o "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
-          ls -lh app/src/main/res/mipmap-xxhdpi/ app/src/main/res/mipmap-xhdpi/
+          ls -lh android/app/src/main/res/mipmap-xxhdpi/
 
-      - name: Gradle oficial 8.14.3 + wrapper
-        run: |
-          curl -fsSL -o /tmp/gradle.zip \
-            https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
-          unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-8.14.3/bin/gradle wrapper --gradle-version 8.14.3
-          ./gradlew --version
+      - name: pub get
+        run: flutter pub get
 
-      - name: Tests unitarios (parsers con fixtures reales)
-        run: ./gradlew :app:testReleaseUnitTest --stacktrace
+      - name: Analyze
+        run: flutter analyze
 
-      - name: Build release (split por ABI + universal)
-        run: |
-          echo "::warning::Sin secreto de firma a propósito: el APK sale con firma debug del runner y se re-firma en local con la firma fija antes de entregar."
-          ./gradlew :app:assembleRelease --stacktrace
-          find app/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
+      - name: Test
+        run: flutter test
+
+      - name: Build release APKs por arquitectura
+        run: flutter build apk --release --split-per-abi
+
+      - name: Build release APK universal
+        run: flutter build apk --release
 
       - name: Nombrar APKs
+        id: apks
         run: |
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version: *([0-9]+(\.[0-9]+)+).*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p dist
-          VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          for apk in app/build/outputs/apk/release/*.apk; do
-            base=$(basename "$apk")
-            case "$base" in
-              *arm64-v8a*) cp "$apk" "dist/pocoyitube_v${VERSION}-arm64-v8a.apk" ;;
-              *armeabi-v7a*) cp "$apk" "dist/pocoyitube_v${VERSION}-armeabi-v7a.apk" ;;
-              *x86_64*) cp "$apk" "dist/pocoyitube_v${VERSION}-x86_64.apk" ;;
-              *universal*) cp "$apk" "dist/pocoyitube_v${VERSION}.apk" ;;
-            esac
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/pocoyitube_v${VERSION}.apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" "dist/pocoyitube_v${VERSION}-${abi}.apk"
           done
-          cd dist && sha256sum *.apk > SHA256SUMS.txt && ls -lh
+          ls -lh dist/
+          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pocoyitube-apks
+          name: PocoyiTUBE-APKs
           path: dist/
           retention-days: 7
 
@@ -89,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete prueba --yes --cleanup-tag || true
-          gh release create prueba dist/* \
+          gh release create prueba dist/*.apk dist/SHA256SUMS.txt \
             --prerelease \
-            --title "PocoyiTUBE ${VERSION} (prueba)" \
-            --notes "Build de prueba Kotlin nativo. Firma debug del runner: la APK entregable se re-firma en local con la firma fija."
+            --title "PocoyiTUBE ${{ steps.apks.outputs.version }} (prueba)" \
+            --notes "PocoyiTUBE 0.3.0 Flutter de prueba (YouTube general con liquid glass). No es oficial."
