@@ -53,7 +53,7 @@ jobs:
         run: |
           echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" || true
 
-      - name: Icono y gradle wrapper (binarios fuera del repo)
+      - name: Icono (binario fuera del repo)
         run: |
           # El push por MCP solo lleva texto: el icono de agua
           # (provisional, el de PocoyiTUBE Music) y el
@@ -64,9 +64,7 @@ jobs:
             curl -fsSL "$BASE/android/app/src/main/res/mipmap-$d/ic_launcher.png" \
               -o "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
-          curl -fsSL "$BASE/android/gradle/wrapper/gradle-wrapper.jar" \
-            -o android/gradle/wrapper/gradle-wrapper.jar
-          ls -lh android/app/src/main/res/mipmap-xxhdpi/ android/gradle/wrapper/
+          ls -lh android/app/src/main/res/mipmap-xxhdpi/
 
       - name: pub get
         run: flutter pub get
