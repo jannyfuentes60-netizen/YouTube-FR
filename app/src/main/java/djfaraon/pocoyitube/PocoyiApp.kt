@@ -15,13 +15,9 @@ class PocoyiApp : Application() {
         // log (muerte nativa/GPU), esto dice hasta dónde llegó.
         AppLog.breadcrumb(this, "1 Application.onCreate")
         runCatching { Prefs.load(this) }
-        AppLog.breadcrumb(
-            this,
-            "2 Prefs cargados (vidrio=${Prefs.glassMode} " +
-                "explicito=${Prefs.glassExplicit})",
-        )
+        AppLog.breadcrumb(this, "2 Prefs cargados")
         runCatching { DownloadManager.loadExisting(this) }
         AppLog.breadcrumb(this, "3 Application listo")
-        AppLog.log(this, "PocoyiTUBE 0.2.4 Kotlin (Application)")
+        AppLog.log(this, "PocoyiTUBE 0.5.0 Kotlin (Application)")
     }
 }

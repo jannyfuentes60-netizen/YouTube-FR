@@ -41,7 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Canal como el oficial: banner, avatar, handle, subs y videos. */
+/** Canal como el oficial: banner, avatar, handle, subs, pestañas Videos/Shorts. */
 @Composable
 fun ChannelScreen(channelId: String) {
     val nav = LocalNav.current
@@ -54,6 +54,7 @@ fun ChannelScreen(channelId: String) {
     var subscribed by remember(channelId) { mutableStateOf(false) }
     var menuVideo by remember { mutableStateOf<YtVideo?>(null) }
     var reloadKey by remember(channelId) { mutableStateOf(0) }
+    var tab by remember(channelId) { mutableStateOf("Videos") }
 
     LaunchedEffect(channelId, reloadKey) {
         loading = true
@@ -97,7 +98,7 @@ fun ChannelScreen(channelId: String) {
                 val channel = page!!
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(bottom = 140.dp),
                 ) {
                     item(key = "header") {
                         Column {
@@ -136,13 +137,13 @@ fun ChannelScreen(channelId: String) {
                                 }
                                 Spacer(Modifier.height(16.dp))
                                 Box(
-                                    Modifier.fillMaxWidth().height(40.dp)
-                                        .clip(RoundedCornerShape(20.dp))
+                                    Modifier.fillMaxWidth().height(36.dp)
+                                        .clip(RoundedCornerShape(18.dp))
                                         .background(
                                             if (subscribed) pal.subscribedBg
                                             else pal.subscribeBg
                                         )
-                                        .pressable(scaleDown = 0.98f) { toggleSubscribe() },
+                                        .ytClickable { toggleSubscribe() },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
@@ -154,13 +155,46 @@ fun ChannelScreen(channelId: String) {
                                 }
                             }
                         }
+                        // Pestañas oficiales con subrayado.
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                        ) {
+                            listOf("Videos", "Shorts").forEach { name ->
+                                val selected = tab == name
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .ytClickable { tab = name }
+                                        .padding(top = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        name,
+                                        color = if (selected) pal.text else pal.subtext,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                            .background(
+                                                if (selected) pal.text
+                                                else pal.divider,
+                                            ),
+                                    )
+                                }
+                            }
+                        }
                     }
-                    if (channel.page.shorts.isNotEmpty()) {
+                    if (tab == "Shorts" && channel.page.shorts.isNotEmpty()) {
                         item(key = "shorts") {
                             ShortsShelf(channel.page.shorts,
                                 onOpen = { nav.openShort(it) })
                         }
                     }
+                    if (tab == "Videos") {
                     items(channel.page.videos.distinctBy { it.id }, key = { it.id }) { video ->
                         VideoCard(
                             video = video,
@@ -169,10 +203,13 @@ fun ChannelScreen(channelId: String) {
                             onMenu = { menuVideo = it },
                         )
                     }
-                    if (channel.page.videos.isEmpty() && channel.page.shorts.isEmpty()) {
+                    }
+                    if ((tab == "Videos" && channel.page.videos.isEmpty()) ||
+                        (tab == "Shorts" && channel.page.shorts.isEmpty())
+                    ) {
                         item(key = "empty") {
                             Text(
-                                "Este canal todavía no muestra videos aquí.",
+                                "Este canal todavía no muestra contenido aquí.",
                                 color = pal.subtext, fontSize = 14.sp,
                                 modifier = Modifier.padding(24.dp),
                             )
@@ -181,13 +218,22 @@ fun ChannelScreen(channelId: String) {
                 }
             }
         }
-        // Atrás de vidrio sobre el banner.
-        Box(
-            Modifier.align(Alignment.TopStart).statusBarsPadding()
-                .padding(start = 12.dp, top = 8.dp),
+        // Atrás plano oficial sobre el banner.
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(
+            YtIconButton(
                 YtIcons.Back, "Atrás", onClick = { nav.back() },
+                tint = if (!page?.banner.isNullOrBlank()) Color.White else pal.text,
+            )
+            Spacer(Modifier.weight(1f))
+            YtIconButton(
+                YtIcons.Search, "Buscar", onClick = { nav.openSearch() },
                 tint = if (!page?.banner.isNullOrBlank()) Color.White else pal.text,
             )
         }

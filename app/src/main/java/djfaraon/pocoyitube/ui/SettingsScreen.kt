@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -26,15 +27,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import djfaraon.pocoyitube.AppLog
-import djfaraon.pocoyitube.core.Device
-import djfaraon.pocoyitube.core.GlassMode
 import djfaraon.pocoyitube.core.Prefs
 import djfaraon.pocoyitube.session.YouTubeSession
 import kotlinx.coroutines.Dispatchers
@@ -42,8 +41,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Ajustes como BitChord: pantalla completa, grupos de vidrio con
- * filas, switches estilo iOS. Sin barra inferior ni reproductor.
+ * Ajustes como el YouTube oficial: lista plana con secciones,
+ * filas icono+título+subtítulo y switches Material. Sin vidrio.
+ * Solo ajustes reales que la app sí aplica.
  */
 @Composable
 fun SettingsScreen() {
@@ -53,281 +53,170 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     val account = nav.account
     var qualitySheet by remember { mutableStateOf(false) }
+    var themeSheet by remember { mutableStateOf(false) }
     var logoutSheet by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(pal.bg)) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(56.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassIconButton(YtIcons.Back, "Atrás", onClick = { nav.back() })
-                Spacer(Modifier.width(14.dp))
-                Text("Ajustes", color = pal.text, fontSize = 21.sp,
+                YtIconButton(YtIcons.Back, "Atrás", onClick = { nav.back() })
+                Spacer(Modifier.width(8.dp))
+                Text("Ajustes", color = pal.text, fontSize = 20.sp,
                     fontWeight = FontWeight.Bold)
             }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(bottom = 40.dp),
             ) {
-                SettingsGroup("Cuenta y integraciones") {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .pressable(scaleDown = 0.99f) {
-                                if (account.connected) logoutSheet = true
-                                else nav.openLogin()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (account.connected && !account.photoUrl.isNullOrBlank()) {
-                            Avatar(account.photoUrl, account.name ?: "YouTube", 44.dp)
-                        } else {
-                            Box(
-                                Modifier.size(44.dp).clip(RoundedCornerShape(22.dp))
-                                    .background(YtRed),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(YtIcons.Play, null, tint = androidx.compose.ui.graphics.Color.White,
-                                    modifier = Modifier.size(20.dp))
-                            }
+                SectionHeader("Cuenta")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .ytClickable {
+                            if (account.connected) logoutSheet = true
+                            else nav.openLogin()
                         }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (account.connected) {
-                                    account.name ?: "YouTube conectado"
-                                } else "YouTube",
-                                color = pal.text, fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Medium, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                if (account.connected) {
-                                    listOfNotNull(account.handle, "Toca para cerrar sesión")
-                                        .joinToString(" • ")
-                                } else {
-                                    "Inicia sesión dentro de la app"
-                                },
-                                color = pal.subtext, fontSize = 12.5.sp, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(YtIcons.ChevronRight, null, tint = pal.subtext,
-                            modifier = Modifier.size(20.dp))
-                    }
-                }
-
-                SettingsGroup("Apariencia") {
-                    SwitchRow(
-                        icon = YtIcons.Moon,
-                        title = "Tema oscuro",
-                        subtitle = if (Prefs.darkTheme) "Fondo #0F0F0F como YouTube"
-                        else "Fondo blanco como YouTube",
-                        checked = Prefs.darkTheme,
-                        onChange = { Prefs.setDark(context, it) },
-                    )
-                    Divider()
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(YtIcons.Eye, null, tint = pal.text,
-                                modifier = Modifier.size(23.dp))
-                            Spacer(Modifier.width(14.dp))
-                            Column {
-                                Text("Vidrio liquid glass", color = pal.text,
-                                    fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    when {
-                                        // En MediaTek/Mali el backdrop
-                                        // cerró la app al primer frame
-                                        // (0.2.0/0.2.1) y también
-                                        // diferido a los 3 s (0.2.4,
-                                        // log real). Por defecto va el
-                                        // vidrio seguro translúcido;
-                                        // tocar Completo/Escarchado
-                                        // es opt-in con riesgo.
-                                        Device.isMediaTekMali &&
-                                            !Prefs.glassExplicit ->
-                                            "Seguro en tu equipo: vidrio translúcido " +
-                                                "sin blur. Tocar Completo o Escarchado " +
-                                                "activa el blur real, pero en este " +
-                                                "procesador puede cerrar la app"
-                                        Device.isMediaTekMali &&
-                                            Prefs.glassMode != GlassMode.OFF ->
-                                            "Blur real activado por ti (sin refracción " +
-                                                "en este procesador). Si la app se " +
-                                                "cierra, pon Apagado"
-                                        Prefs.glassMode == GlassMode.FULL ->
-                                            "Completo: blur y refracción"
-                                        Prefs.glassMode == GlassMode.FROST ->
-                                            "Escarchado: solo blur, más ligero"
-                                        else -> "Apagado: superficies sólidas"
-                                    },
-                                    color = pal.subtext, fontSize = 12.5.sp,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            Modifier.fillMaxWidth().height(40.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(pal.chip)
-                                .padding(3.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (account.connected && !account.photoUrl.isNullOrBlank()) {
+                        Avatar(account.photoUrl, account.name ?: "YouTube", 40.dp)
+                    } else {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(YtRed),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            listOf(
-                                GlassMode.FULL to "Completo",
-                                GlassMode.FROST to "Escarchado",
-                                GlassMode.OFF to "Apagado",
-                            ).forEach { (mode, label) ->
-                                // En MediaTek sin elección explícita
-                                // ninguna va marcada: el vidrio
-                                // activo es el seguro, no FULL.
-                                val selected = Prefs.glassMode == mode &&
-                                    !(Device.isMediaTekMali &&
-                                        !Prefs.glassExplicit)
-                                Box(
-                                    Modifier.weight(1f).fillMaxSize()
-                                        .clip(RoundedCornerShape(17.dp))
-                                        .background(
-                                            if (selected) pal.chipSelectedBg
-                                            else androidx.compose.ui.graphics.Color.Transparent
-                                        )
-                                        .pressable(scaleDown = 0.96f) {
-                                            if (Device.isMediaTekMali &&
-                                                mode != GlassMode.OFF
-                                            ) {
-                                                // Breadcrumb ANTES: si el
-                                                // backdrop mata el proceso
-                                                // al activarse, el log lo
-                                                // dice exacto.
-                                                AppLog.breadcrumb(
-                                                    context,
-                                                    "usuario activó backdrop " +
-                                                        "explícito ($mode) en " +
-                                                        "MediaTek/Mali",
-                                                )
-                                            }
-                                            Prefs.setGlass(context, mode)
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        label,
-                                        color = if (selected) pal.chipSelectedText
-                                        else pal.text,
-                                        fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                    )
-                                }
-                            }
+                            Icon(YtIcons.Play, null, tint = Color.White,
+                                modifier = Modifier.size(18.dp))
                         }
                     }
-                }
-
-                SettingsGroup("Reproducción") {
-                    SwitchRow(
-                        icon = YtIcons.Play,
-                        title = "Reproducción en segundo plano",
-                        subtitle = "El video sigue sonando al salir de la app",
-                        checked = Prefs.backgroundPlayback,
-                        onChange = { Prefs.setBackground(context, it) },
-                    )
-                    Divider()
-                    SwitchRow(
-                        icon = YtIcons.Pip,
-                        title = "Imagen en imagen automática",
-                        subtitle = "Ventana flotante al salir con un video sonando",
-                        checked = Prefs.pipAuto,
-                        onChange = { Prefs.setPip(context, it) },
-                    )
-                    Divider()
-                    SwitchRow(
-                        icon = YtIcons.Next,
-                        title = "Reproducir siguiente",
-                        subtitle = "Al terminar, sigue con el video sugerido",
-                        checked = Prefs.autoplayNext,
-                        onChange = { Prefs.setAutoplay(context, it) },
-                    )
-                    Divider()
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .pressable(scaleDown = 0.99f) { qualitySheet = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(YtIcons.Sliders, null, tint = pal.text,
-                            modifier = Modifier.size(23.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Calidad preferida", color = pal.text,
-                                fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                "Tope para reproducir y descargar",
-                                color = pal.subtext, fontSize = 12.5.sp,
-                            )
-                        }
+                    Spacer(Modifier.width(20.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            if (Prefs.qualityCap == 0) "La mejor"
-                            else "${Prefs.qualityCap}p",
-                            color = pal.subtext, fontSize = 14.sp,
+                            if (account.connected) {
+                                account.name ?: "YouTube conectado"
+                            } else "Iniciar sesión",
+                            color = pal.text, fontSize = 16.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Icon(YtIcons.ChevronRight, null, tint = pal.subtext,
-                            modifier = Modifier.size(20.dp))
+                        Text(
+                            if (account.connected) {
+                                listOfNotNull(account.handle, "Toca para cerrar sesión")
+                                    .joinToString(" • ")
+                            } else {
+                                "Con tu cuenta de YouTube, dentro de la app"
+                            },
+                            color = pal.subtext, fontSize = 13.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
+                    Icon(YtIcons.ChevronRight, null, tint = pal.subtext,
+                        modifier = Modifier.size(20.dp))
                 }
 
-                SettingsGroup("Descargas") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(YtIcons.Download, null, tint = pal.text,
-                            modifier = Modifier.size(23.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Carpeta de descargas", color = pal.text,
-                                fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                            Text("Películas/PocoyiTUBE", color = pal.subtext,
-                                fontSize = 12.5.sp)
-                        }
-                    }
-                }
+                SectionHeader("General")
+                NavRow(
+                    icon = YtIcons.Moon,
+                    title = "Apariencia",
+                    subtitle = if (Prefs.darkTheme) "Tema oscuro" else "Tema claro",
+                    onClick = { themeSheet = true },
+                )
 
-                SettingsGroup("Acerca de") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PocoyiLogo()
-                        Spacer(Modifier.weight(1f))
-                        Text("0.2.4", color = pal.subtext, fontSize = 14.sp)
-                    }
-                    Divider()
-                    Text(
-                        "Cliente propio de YouTube con liquid glass. " +
-                            "La sesión se abre dentro de la app y nunca sale del teléfono.",
-                        color = pal.subtext, fontSize = 12.5.sp, lineHeight = 18.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    )
+                SectionHeader("Reproducción")
+                SwitchRow(
+                    icon = YtIcons.Play,
+                    title = "Reproducción en segundo plano",
+                    subtitle = "El video sigue sonando al salir de la app",
+                    checked = Prefs.backgroundPlayback,
+                    onChange = { Prefs.setBackground(context, it) },
+                )
+                SwitchRow(
+                    icon = YtIcons.Pip,
+                    title = "Imagen en imagen",
+                    subtitle = "Ventana flotante al salir con un video sonando",
+                    checked = Prefs.pipAuto,
+                    onChange = { Prefs.setPip(context, it) },
+                )
+                SwitchRow(
+                    icon = YtIcons.Next,
+                    title = "Reproducir siguiente",
+                    subtitle = "Al terminar, sigue con el video sugerido",
+                    checked = Prefs.autoplayNext,
+                    onChange = { Prefs.setAutoplay(context, it) },
+                )
+                NavRow(
+                    icon = YtIcons.Sliders,
+                    title = "Calidad preferida",
+                    subtitle = "Tope para reproducir y descargar",
+                    value = if (Prefs.qualityCap == 0) "La mejor (1080p)"
+                    else "${Prefs.qualityCap}p",
+                    onClick = { qualitySheet = true },
+                )
+
+                SectionHeader("Descargas")
+                NavRow(
+                    icon = YtIcons.Download,
+                    title = "Carpeta de descargas",
+                    subtitle = "Películas/PocoyiTUBE",
+                    onClick = null,
+                )
+
+                SectionHeader("Acerca de")
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PocoyiLogo()
+                    Spacer(Modifier.weight(1f))
+                    Text("0.5.0", color = pal.subtext, fontSize = 14.sp)
                 }
+                Text(
+                    "Cliente propio de YouTube con la interfaz oficial. " +
+                        "La sesión se abre dentro de la app y nunca sale del teléfono.",
+                    color = pal.subtext, fontSize = 13.sp, lineHeight = 18.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
         }
 
-        GlassSheet(visible = qualitySheet, onDismiss = { qualitySheet = false }) {
-            Text(
-                "Calidad preferida", color = pal.text, fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            )
-            listOf(0 to "La mejor", 1080 to "1080p", 720 to "720p",
+        YtSheet(visible = themeSheet, onDismiss = { themeSheet = false }) {
+            SheetHeader("Apariencia") { themeSheet = false }
+            listOf(true to "Tema oscuro", false to "Tema claro").forEach { (dark, label) ->
+                MenuRow(
+                    icon = YtIcons.Moon,
+                    label = label,
+                    onClick = {
+                        Prefs.setDark(context, dark)
+                        themeSheet = false
+                    },
+                    trailing = {
+                        if (Prefs.darkTheme == dark) {
+                            Icon(YtIcons.Check, null, tint = pal.text,
+                                modifier = Modifier.size(20.dp))
+                        }
+                    },
+                )
+            }
+        }
+
+        YtSheet(visible = qualitySheet, onDismiss = { qualitySheet = false }) {
+            SheetHeader("Calidad preferida") { qualitySheet = false }
+            listOf(0 to "La mejor (1080p)", 1080 to "1080p", 720 to "720p",
                 480 to "480p", 360 to "360p").forEach { (value, label) ->
                 MenuRow(
                     icon = YtIcons.Sliders,
                     label = label,
                     subtitle = when (value) {
-                        0 -> "Sin tope, gasta más datos"
+                        0 -> "Máximo disponible, gasta más datos"
                         720 -> "Recomendada en gama baja"
                         360 -> "Ahorra datos"
                         else -> null
@@ -346,7 +235,7 @@ fun SettingsScreen() {
             }
         }
 
-        GlassSheet(visible = logoutSheet, onDismiss = { logoutSheet = false }) {
+        YtSheet(visible = logoutSheet, onDismiss = { logoutSheet = false }) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text(
                     "¿Cerrar sesión de YouTube?",
@@ -360,10 +249,11 @@ fun SettingsScreen() {
                 )
                 Spacer(Modifier.height(20.dp))
                 Box(
-                    Modifier.fillMaxWidth().height(46.dp)
-                        .clip(RoundedCornerShape(23.dp))
+                    Modifier
+                        .fillMaxWidth().height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(YtRed)
-                        .pressable {
+                        .ytClickable {
                             logoutSheet = false
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -375,14 +265,16 @@ fun SettingsScreen() {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Cerrar sesión", color = androidx.compose.ui.graphics.Color.White,
+                    Text("Cerrar sesión", color = Color.White,
                         fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(
-                    Modifier.fillMaxWidth().height(46.dp)
-                        .glass(RoundedCornerShape(23.dp), strong = true)
-                        .pressable { logoutSheet = false },
+                    Modifier
+                        .fillMaxWidth().height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(pal.chip)
+                        .ytClickable { logoutSheet = false },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("Cancelar", color = pal.text, fontWeight = FontWeight.Medium)
@@ -394,29 +286,48 @@ fun SettingsScreen() {
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+private fun SectionHeader(title: String) {
     val pal = palette
-    Spacer(Modifier.height(22.dp))
+    Spacer(Modifier.height(16.dp))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(pal.divider))
     Text(
-        title.uppercase(), color = pal.subtext, fontSize = 12.sp,
-        fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
-        modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+        title,
+        color = pal.subtext, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
     )
-    GlassSurface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        strong = true,
-    ) {
-        Column { content() }
-    }
 }
 
 @Composable
-private fun Divider() {
-    Box(
-        Modifier.fillMaxWidth().padding(start = 53.dp).height(0.7.dp)
-            .background(palette.divider),
-    )
+private fun NavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    value: String? = null,
+    onClick: (() -> Unit)?,
+) {
+    val pal = palette
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.ytClickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = pal.text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = pal.text, fontSize = 16.sp)
+            Text(subtitle, color = pal.subtext, fontSize = 13.sp, lineHeight = 17.sp)
+        }
+        if (value != null) {
+            Text(value, color = pal.subtext, fontSize = 14.sp)
+            Spacer(Modifier.width(6.dp))
+        }
+        if (onClick != null) {
+            Icon(YtIcons.ChevronRight, null, tint = pal.subtext,
+                modifier = Modifier.size(20.dp))
+        }
+    }
 }
 
 @Composable
@@ -429,17 +340,19 @@ private fun SwitchRow(
 ) {
     val pal = palette
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+        Modifier
+            .fillMaxWidth()
+            .ytClickable { onChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = pal.text, modifier = Modifier.size(23.dp))
-        Spacer(Modifier.width(14.dp))
+        Icon(icon, null, tint = pal.text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = pal.text, fontSize = 15.5.sp,
-                fontWeight = FontWeight.Medium)
-            Text(subtitle, color = pal.subtext, fontSize = 12.5.sp, lineHeight = 16.sp)
+            Text(title, color = pal.text, fontSize = 16.sp)
+            Text(subtitle, color = pal.subtext, fontSize = 13.sp, lineHeight = 17.sp)
         }
         Spacer(Modifier.width(12.dp))
-        IosSwitch(checked, onChange)
+        YtSwitch(checked, onChange)
     }
 }

@@ -5,26 +5,25 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +32,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -40,16 +40,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,10 +66,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -72,7 +82,9 @@ import djfaraon.pocoyitube.core.YtVideo
 import djfaraon.pocoyitube.player.DownloadManager
 import djfaraon.pocoyitube.player.StreamResolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 // ---------- Utilidades reales (compartir, copiar, descargar) ----------
 
@@ -108,7 +120,7 @@ suspend fun downloadVideo(context: Context, video: YtVideo): String? {
         val resolved = withContext(Dispatchers.IO) {
             StreamResolver.resolve(context, video.id)
         }
-        val cap = if (Prefs.qualityCap > 0) Prefs.qualityCap else 2160
+        val cap = if (Prefs.qualityCap > 0) Prefs.qualityCap else 1080
         DownloadManager.enqueue(context, video, resolved, cap)
         null
     } catch (e: Exception) {
@@ -124,6 +136,25 @@ fun formatMs(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+// ---------- Toque oficial: ripple plano, sin escala ni vidrio ----------
+
+/**
+ * Toque como el YouTube oficial: ripple circular/rectangular
+ * según la forma ya recortada del contenedor. [bounded] false
+ * para iconos sueltos (ripple redondo que se sale del icono).
+ */
+@Composable
+fun Modifier.ytClickable(
+    enabled: Boolean = true,
+    bounded: Boolean = true,
+    onClick: () -> Unit,
+): Modifier = this.clickable(
+    interactionSource = remember { MutableInteractionSource() },
+    indication = ripple(bounded = bounded, radius = if (bounded) Dp.Unspecified else 24.dp),
+    enabled = enabled,
+    onClick = onClick,
+)
+
 // ---------- Logo PocoyiTUBE (dibujado, sin asset oficial) ----------
 
 @Composable
@@ -132,21 +163,22 @@ fun PocoyiLogo(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
-                .size(width = 32.dp, height = 22.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(width = 30.dp, height = 21.dp)
+                .clip(RoundedCornerShape(5.dp))
                 .background(YtRed),
             contentAlignment = Alignment.Center,
         ) {
             Icon(YtIcons.Play, contentDescription = null, tint = Color.White,
-                modifier = Modifier.size(14.dp))
+                modifier = Modifier.size(13.dp))
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             "PocoyiTUBE",
             color = pal.text,
-            fontSize = 19.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.5).sp,
+            letterSpacing = (-0.6).sp,
+            maxLines = 1,
         )
     }
 }
@@ -212,84 +244,60 @@ fun Avatar(url: String?, name: String, size: Dp = 36.dp, modifier: Modifier = Mo
     }
 }
 
-// ---------- Icono que se convierte ANTES de que la base se mueva ----------
+// ---------- Botones oficiales planos ----------
 
-/**
- * Conversión de icono (play↔pausa, outline↔relleno): el icono
- * cambia con escala/alpha rápidos (110 ms). La base que lo
- * contiene anima después con spring más lento y con retardo,
- * así el icono siempre se convierte antes de que la base se
- * estire o desestire, en ambos sentidos.
- */
+/** Icono oficial: toque de 48dp, icono de 24, ripple redondo. */
 @Composable
-fun MorphIcon(
-    icon: ImageVector,
-    contentDescription: String?,
-    tint: Color,
-    modifier: Modifier = Modifier,
-) {
-    AnimatedContent(
-        targetState = icon,
-        transitionSpec = {
-            (fadeIn(tween(110)) + scaleIn(tween(140), initialScale = 0.55f))
-                .togetherWith(fadeOut(tween(90)))
-        },
-        label = "morphIcon",
-    ) { current ->
-        Icon(current, contentDescription, tint = tint, modifier = modifier)
-    }
-}
-
-/** Botón circular de vidrio con icono que se convierte. */
-@Composable
-fun GlassIconButton(
+fun YtIconButton(
     icon: ImageVector,
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    iconSize: Dp = 22.dp,
+    size: Dp = 48.dp,
+    iconSize: Dp = 24.dp,
     tint: Color = palette.text,
 ) {
     Box(
         modifier
             .size(size)
-            .glass(CircleShape)
-            .pressable(scaleDown = 0.9f, onClick = onClick),
+            .clip(CircleShape)
+            .ytClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        MorphIcon(icon, contentDescription, tint, Modifier.size(iconSize))
+        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(iconSize))
     }
 }
 
-/** Pill de vidrio con icono + texto (like, compartir, descargar…). */
+/** Pill oficial de acción (Compartir, Descargar, Calidad…). */
 @Composable
-fun GlassPill(
+fun ActionPill(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = palette.text,
-    showLabel: Boolean = true,
 ) {
+    val pal = palette
     Row(
         modifier
             .height(36.dp)
-            .glass(RoundedCornerShape(18.dp))
-            .pressable(scaleDown = 0.94f, onClick = onClick)
+            .clip(RoundedCornerShape(18.dp))
+            .background(pal.chip)
+            .ytClickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        MorphIcon(icon, label, tint, Modifier.size(20.dp))
-        if (showLabel && label.isNotBlank()) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp))
+        if (label.isNotBlank()) {
             Spacer(Modifier.width(6.dp))
-            Text(label, color = tint, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = tint, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1)
         }
     }
 }
 
-/** Botón Suscribirse oficial: blanco (o negro en claro) / gris suscrito. */
+/** Botón Suscribirse oficial: blanco/negro, gris al estar suscrito. */
 @Composable
 fun SubscribeButton(
     subscribed: Boolean,
@@ -304,7 +312,7 @@ fun SubscribeButton(
             .height(36.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
-            .pressable(scaleDown = 0.94f, onClick = onClick)
+            .ytClickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -313,6 +321,24 @@ fun SubscribeButton(
             color = fg, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
         )
     }
+}
+
+/** Switch de Ajustes como el oficial (Material, azul al encender). */
+@Composable
+fun YtSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val pal = palette
+    Switch(
+        checked = checked,
+        onCheckedChange = onChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = YtBlue,
+            checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = if (pal.dark) Color(0xFFAAAAAA) else Color(0xFF606060),
+            uncheckedTrackColor = if (pal.dark) Color(0xFF3D3D3D) else Color(0xFFE5E5E5),
+            uncheckedBorderColor = Color.Transparent,
+        ),
+    )
 }
 
 // ---------- Tarjetas como el YouTube oficial ----------
@@ -349,7 +375,23 @@ fun metaLine(video: YtVideo, withChannel: Boolean = true): String {
     return parts.joinToString(" • ")
 }
 
-/** Tarjeta grande 16:9 ancho completo (Inicio, Suscripciones, Canal). */
+/** Prefetch al tocar: el resolve arranca con el dedo encima. */
+@Composable
+private fun rememberPrefetchInteraction(video: YtVideo): MutableInteractionSource {
+    val context = LocalContext.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    LaunchedEffect(pressed) {
+        if (pressed && !video.isShort) {
+            runCatching {
+                withContext(Dispatchers.IO) { StreamResolver.prefetch(context, video.id) }
+            }
+        }
+    }
+    return interaction
+}
+
+/** Tarjeta grande 16:9 ancho completo (Inicio, Suscripciones, Canal, Buscar). */
 @Composable
 fun VideoCard(
     video: YtVideo,
@@ -359,22 +401,13 @@ fun VideoCard(
     modifier: Modifier = Modifier,
 ) {
     val pal = palette
-    val context = LocalContext.current
-    // Prefetch al tocar (antes de navegar): el resolve arranca
-    // con el dedo encima y Watch ya lo encuentra en caché.
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            runCatching {
-                withContext(Dispatchers.IO) { StreamResolver.prefetch(context, video.id) }
-            }
-        }
-    }
+    val interaction = rememberPrefetchInteraction(video)
     Column(
         modifier
             .fillMaxWidth()
-            .clickable(interactionSource = interaction, indication = null) { onOpen(video) },
+            .clickable(interactionSource = interaction, indication = ripple()) {
+                onOpen(video)
+            },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             Thumb(video.thumbUrl, Modifier.fillMaxSize())
@@ -383,14 +416,16 @@ fun VideoCard(
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 20.dp),
         ) {
-            Box(Modifier.pressable(scaleDown = 0.9f) { onChannel(video) }) {
+            Box(
+                Modifier.clip(CircleShape).ytClickable { onChannel(video) },
+            ) {
                 Avatar(video.channelAvatar, video.channelName, 36.dp)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     video.title, color = pal.text, fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium, lineHeight = 21.sp,
+                    fontWeight = FontWeight.Medium, lineHeight = 22.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 val meta = metaLine(video)
@@ -400,17 +435,16 @@ fun VideoCard(
                         overflow = TextOverflow.Ellipsis)
                 }
             }
-            Box(
-                Modifier.size(36.dp).pressable(scaleDown = 0.85f) { onMenu(video) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(YtIcons.Kebab, "Más opciones", tint = pal.text, modifier = Modifier.size(20.dp))
-            }
+            YtIconButton(
+                YtIcons.Kebab, "Más opciones",
+                onClick = { onMenu(video) },
+                size = 40.dp, iconSize = 20.dp,
+            )
         }
     }
 }
 
-/** Fila compacta oficial (relacionados, búsqueda, historial). */
+/** Fila compacta oficial (relacionados, historial, biblioteca). */
 @Composable
 fun CompactRow(
     video: YtVideo,
@@ -419,24 +453,17 @@ fun CompactRow(
     modifier: Modifier = Modifier,
 ) {
     val pal = palette
-    val context = LocalContext.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            runCatching {
-                withContext(Dispatchers.IO) { StreamResolver.prefetch(context, video.id) }
-            }
-        }
-    }
+    val interaction = rememberPrefetchInteraction(video)
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(interactionSource = interaction, indication = null) { onOpen(video) }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .clickable(interactionSource = interaction, indication = ripple()) {
+                onOpen(video)
+            }
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
     ) {
         Box(
-            Modifier.width(168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)),
+            Modifier.width(168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
         ) {
             Thumb(video.thumbUrl, Modifier.fillMaxSize(), widthPx = 480, heightPx = 270)
             DurationBadge(video, Modifier.align(Alignment.BottomEnd).padding(5.dp))
@@ -456,12 +483,13 @@ fun CompactRow(
             }
         }
         if (onMenu != null) {
-            Box(
-                Modifier.size(32.dp).pressable(scaleDown = 0.85f) { onMenu(video) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(YtIcons.Kebab, "Más opciones", tint = pal.text, modifier = Modifier.size(18.dp))
-            }
+            YtIconButton(
+                YtIcons.Kebab, "Más opciones",
+                onClick = { onMenu(video) },
+                size = 40.dp, iconSize = 18.dp,
+            )
+        } else {
+            Spacer(Modifier.width(8.dp))
         }
     }
 }
@@ -474,24 +502,29 @@ fun ShortCard(
     modifier: Modifier = Modifier,
 ) {
     val pal = palette
-    Column(modifier.width(150.dp).pressable(scaleDown = 0.97f) { onOpen(video) }) {
+    Column(
+        modifier
+            .width(156.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .ytClickable { onOpen(video) },
+    ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)),
         ) {
             Thumb(video.thumbUrl, Modifier.fillMaxSize(), widthPx = 360, heightPx = 640)
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(6.dp),
-            ) {
-                Icon(YtIcons.Kebab, null, tint = Color.White, modifier = Modifier.size(18.dp))
-            }
+            Icon(
+                YtIcons.Kebab, null, tint = Color.White,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            video.title, color = pal.text, fontSize = 13.5.sp,
+            video.title, color = pal.text, fontSize = 14.sp,
             fontWeight = FontWeight.Medium, lineHeight = 18.sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         video.viewCountText?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(2.dp))
             Text(it, color = pal.subtext, fontSize = 12.sp, maxLines = 1)
         }
     }
@@ -511,22 +544,23 @@ fun ShortsShelf(
             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(YtIcons.ShortsFilled, null, tint = YtRed, modifier = Modifier.size(22.dp))
+            Icon(YtIcons.ShortsFilled, null, tint = YtRed, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
             Text("Shorts", color = pal.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(4.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(shorts, key = { it.id }) { short -> ShortCard(short, onOpen) }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(16.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(pal.divider))
     }
 }
 
-// ---------- Chips de categorías ----------
+// ---------- Chips de categorías oficiales ----------
 
 @Composable
 fun ChipsRow(
@@ -548,7 +582,7 @@ fun ChipsRow(
                     .height(32.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (isSelected) pal.chipSelectedBg else pal.chip)
-                    .pressable(scaleDown = 0.94f) { onSelect(chip) }
+                    .ytClickable { onSelect(chip) }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -557,13 +591,14 @@ fun ChipsRow(
                     color = if (isSelected) pal.chipSelectedText else pal.text,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                 )
             }
         }
     }
 }
 
-// ---------- Estados carga / error / vacío ----------
+// ---------- Estados carga / error ----------
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
@@ -590,7 +625,7 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
                 .height(40.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(pal.chipSelectedBg)
-                .pressable { onRetry() }
+                .ytClickable(onClick = onRetry)
                 .padding(horizontal = 22.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -599,21 +634,38 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
     }
 }
 
-// ---------- Hoja de vidrio (menús, calidad, comentarios, +) ----------
+// ---------- Hoja inferior oficial plana ----------
 
 /**
- * Hoja inferior de vidrio dentro de la misma composición (no en
- * otra ventana) para que el backdrop muestree el contenido real
- * de atrás. Se desliza con spring, como Mornye.
+ * Hoja inferior como la oficial: superficie #212121/blanca a todo
+ * el ancho, esquinas superiores redondeadas, asa, scrim, se
+ * arrastra hacia abajo para cerrar y atrás la cierra.
+ * [maxHeightFraction] 1 = hoja alta (comentarios/descripción).
  */
 @Composable
-fun GlassSheet(
+fun YtSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
+    maxHeightFraction: Float = 0.72f,
     content: @Composable () -> Unit,
 ) {
     val pal = palette
-    Box(Modifier.fillMaxSize()) {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    var dragY by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(visible) {
+        if (visible) {
+            nav.openSheets++
+            onDispose { nav.openSheets-- }
+        } else {
+            onDispose { }
+        }
+    }
+    var sheetHeightPx by remember { mutableStateOf(1) }
+    LaunchedEffect(visible) { if (!visible) dragY = 0f }
+    BackHandler(enabled = visible) { onDismiss() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val maxSheetHeight = maxHeight * maxHeightFraction
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(200)),
@@ -622,7 +674,7 @@ fun GlassSheet(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(Color.Black.copy(alpha = 0.5f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -633,37 +685,78 @@ fun GlassSheet(
             visible = visible,
             enter = slideInVertically(
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
                 initialOffsetY = { it },
-            ) + fadeIn(tween(160)),
-            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
+            ),
+            exit = slideOutVertically(tween(200)) { it },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            GlassSurface(
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 10.dp)
-                    .pointerInput(Unit) { detectTapGestures { } },
-                shape = RoundedCornerShape(28.dp),
-                strong = true,
+                    .heightIn(min = 120.dp, max = maxSheetHeight)
+                    .offset { IntOffset(0, dragY.roundToInt()) }
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .background(pal.sheet)
+                    .onSizeChanged { sheetHeightPx = it.height.coerceAtLeast(1) }
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .navigationBarsPadding(),
             ) {
-                Column(Modifier.padding(bottom = 12.dp)) {
+                // Asa + zona de arrastre para cerrar.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragY > sheetHeightPx * 0.28f) {
+                                        onDismiss()
+                                    } else {
+                                        scope.launch {
+                                            val anim = Animatable(dragY)
+                                            anim.animateTo(0f, tween(200)) { dragY = value }
+                                        }
+                                    }
+                                },
+                                onDragCancel = { dragY = 0f },
+                            ) { change, dragAmount ->
+                                change.consume()
+                                dragY = (dragY + dragAmount).coerceAtLeast(0f)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Box(
                         Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(vertical = 10.dp)
-                            .size(width = 38.dp, height = 4.5.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(pal.subtext.copy(alpha = 0.55f)),
+                            .size(width = 32.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(pal.subtext.copy(alpha = 0.6f)),
                     )
-                    content()
                 }
+                Box(Modifier.weight(1f, fill = false)) { content() }
+                Spacer(Modifier.height(8.dp))
             }
         }
+    }
+}
+
+/** Encabezado de hoja oficial: título + cerrar. */
+@Composable
+fun SheetHeader(title: String, onClose: () -> Unit) {
+    val pal = palette
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title, color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        YtIconButton(YtIcons.Close, "Cerrar", onClick = onClose, size = 44.dp, iconSize = 22.dp)
     }
 }
 
@@ -679,12 +772,12 @@ fun MenuRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .pressable(scaleDown = 0.98f, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+            .ytClickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = pal.text, modifier = Modifier.size(23.dp))
-        Spacer(Modifier.width(18.dp))
+        Icon(icon, null, tint = pal.text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
             Text(label, color = pal.text, fontSize = 15.sp)
             if (subtitle != null) {
@@ -706,7 +799,7 @@ fun VideoMenuSheet(
     val context = LocalContext.current
     var last by remember { mutableStateOf<YtVideo?>(null) }
     if (video != null) last = video
-    GlassSheet(visible = video != null, onDismiss = onDismiss) {
+    YtSheet(visible = video != null, onDismiss = onDismiss) {
         last?.let { v ->
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -737,42 +830,6 @@ fun VideoMenuSheet(
     }
 }
 
-// ---------- Switch estilo iOS (Ajustes tipo BitChord) ----------
-
-@Composable
-fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val pal = palette
-    val thumbOffset by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "iosSwitch",
-    )
-    Box(
-        Modifier
-            .size(width = 51.dp, height = 31.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (checked) Color(0xFF34C759)
-                else if (pal.dark) Color(0xFF39393D) else Color(0xFFE9E9EA)
-            )
-            .pressable(scaleDown = 0.95f) { onChange(!checked) }
-            .padding(2.dp),
-    ) {
-        Box(
-            Modifier
-                .size(27.dp)
-                .align(Alignment.CenterStart)
-                .offset(x = (20f * thumbOffset).dp)
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(0.5.dp, Color.Black.copy(alpha = 0.06f), CircleShape),
-        )
-    }
-}
-
 // ---------- Comentarios reales ----------
 
 @Composable
@@ -800,4 +857,18 @@ fun CommentRow(comment: YtComment) {
             }
         }
     }
+}
+
+/** Texto largo con scroll dentro de hoja (descripción). */
+@Composable
+fun SheetScrollText(text: String) {
+    val pal = palette
+    Text(
+        text,
+        color = pal.text, fontSize = 14.sp, lineHeight = 20.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }

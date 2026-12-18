@@ -256,6 +256,13 @@ object YtIcons {
         circle(15.5f, 12f, 2.2f)
         circle(7.5f, 17f, 2.2f)
     }
+    val Speed = icon("speed") {
+        // Velocímetro oficial: semicírculo + aguja.
+        moveTo(3.5f, 17.5f)
+        arcTo(8.5f, 8.5f, 0f, false, true, 20.5f, 17.5f)
+        moveTo(12f, 17.5f); lineTo(16.2f, 10.8f)
+        circle(12f, 17.5f, 1.1f)
+    }
     val Heart = icon("heart", filled = true) {
         moveTo(12f, 20.5f)
         curveTo(5f, 15.5f, 3f, 11.8f, 3f, 8.6f)
@@ -333,5 +340,55 @@ object YtIcons {
     val Clock = icon("clock") {
         circle(12f, 12f, 8.8f)
         moveTo(12f, 7.5f); lineTo(12f, 12f); lineTo(15.5f, 14f)
+    }
+
+    // Flecha circular de retroceder (el "10" va como texto encima).
+    val Rewind = icon("rewind") {
+        moveTo(12f, 4.5f)
+        arcTo(7.5f, 7.5f, 0f, true, false, 4.5f, 12f)
+        arcTo(7.5f, 7.5f, 0f, true, false, 12f, 19.5f)
+        arcTo(7.5f, 7.5f, 0f, true, false, 19.5f, 12f)
+        moveTo(12f, 1.8f); lineTo(12f, 7.2f)
+        moveTo(9.2f, 4.5f); lineTo(14.8f, 4.5f)
+    }
+    val Forward = icon("forward") {
+        moveTo(12f, 4.5f)
+        arcTo(7.5f, 7.5f, 0f, true, true, 19.5f, 12f)
+        arcTo(7.5f, 7.5f, 0f, true, true, 12f, 19.5f)
+        arcTo(7.5f, 7.5f, 0f, true, true, 4.5f, 12f)
+        moveTo(12f, 1.8f); lineTo(12f, 7.2f)
+        moveTo(9.2f, 4.5f); lineTo(14.8f, 4.5f)
+    }
+    // Completar sugerencia (flecha diagonal oficial).
+    val ArrowUpRight = icon("arrowUpRight") {
+        moveTo(6f, 18f); lineTo(18f, 6f)
+        moveTo(9.5f, 5.5f); lineTo(18.5f, 5.5f); lineTo(18.5f, 14.5f)
+    }
+    // Lista de reproducción (biblioteca).
+    val Playlist = icon("playlist") {
+        moveTo(3.5f, 6f); lineTo(13f, 6f)
+        moveTo(3.5f, 10.5f); lineTo(13f, 10.5f)
+        moveTo(3.5f, 15f); lineTo(9f, 15f)
+        playTriangle(16.8f, 16.5f, 4.2f)
+    }
+    // Campana de notificaciones (solo si hay acción real detrás).
+    val Bell = icon("bell") {
+        moveTo(6f, 16.5f)
+        curveTo(7.5f, 14.5f, 8f, 12.5f, 8f, 10f)
+        curveTo(8f, 6.8f, 9.8f, 4.8f, 12f, 4.8f)
+        curveTo(14.2f, 4.8f, 16f, 6.8f, 16f, 10f)
+        curveTo(16f, 12.5f, 16.5f, 14.5f, 18f, 16.5f)
+        close()
+        moveTo(10f, 19.5f)
+        curveTo(10.6f, 20.7f, 13.4f, 20.7f, 14f, 19.5f)
+    }
+    // Tres puntos horizontales (menú del reproductor oficial).
+    val MoreHoriz = icon("moreHoriz", filled = true) {
+        circle(5f, 12f, 1.7f); circle(12f, 12f, 1.7f); circle(19f, 12f, 1.7f)
+    }
+    // Anterior (fullscreen).
+    val Prev = icon("prev", filled = true) {
+        roundRect(5f, 5.5f, 2.6f, 13f, 1f)
+        moveTo(19f, 6.5f); lineTo(10.5f, 12f); lineTo(19f, 17.5f); close()
     }
 }

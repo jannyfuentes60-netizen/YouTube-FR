@@ -19,8 +19,8 @@ android {
         // 0.2.1: lens fuera en MediaTek (no bastó, siguió cerrando
         // sin crash log). 0.2.2: arranque seguro sin backdrop en
         // MediaTek/Mali + breadcrumb de arranque en Descargas.
-        versionCode = 2006
-        versionName = "0.2.4"
+        versionCode = 5009
+        versionName = "0.5.0"
     }
 
     splits {
@@ -88,16 +88,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
 
-    // Compose 1.10.3: la línea contra la que compila Backdrop
-    // 1.0.6 (liquid glass de Kyant0, el motor de BitChord/Mornye).
+    // Compose 1.10.3. Sin liquid glass desde la 0.5.0: la
+    // dependencia Backdrop de Kyant0 se quitó (mataba el A07).
     implementation("androidx.compose.ui:ui:1.10.3")
     implementation("androidx.compose.ui:ui-graphics:1.10.3")
     implementation("androidx.compose.foundation:foundation:1.10.3")
     implementation("androidx.compose.material3:material3:1.4.0")
-    // Liquid glass REAL (refracción + blur + highlight), Apache-2.0,
-    // Maven Central. Verificado 2026-12-17: POM 200.
-    implementation("io.github.kyant0:backdrop:1.0.6")
-
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 

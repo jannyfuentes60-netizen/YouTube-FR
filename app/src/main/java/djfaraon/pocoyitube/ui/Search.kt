@@ -39,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -66,9 +65,9 @@ private val SearchFilters = listOf(
 )
 
 /**
- * Buscar como el oficial: campo pill con sugerencias en vivo,
- * historial local, resultados compactos + estante de Shorts y
- * filtros reales Todo/Videos/Shorts/En vivo.
+ * Buscar como el oficial: campo pill plano con sugerencias en
+ * vivo, historial local, resultados a todo el ancho + estante
+ * de Shorts y filtros reales Todo/Videos/Shorts/En vivo.
  */
 @Composable
 fun SearchScreen(initialQuery: String) {
@@ -192,26 +191,27 @@ fun SearchScreen(initialQuery: String) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(42.dp).pressable(scaleDown = 0.88f) { nav.back() },
+                    Modifier.size(42.dp).ytClickable { nav.back() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(YtIcons.Back, "Atrás", tint = pal.text, modifier = Modifier.size(24.dp))
                 }
                 Row(
-                    Modifier.weight(1f).height(44.dp)
-                        .glass(RoundedCornerShape(22.dp), strong = true)
-                        .padding(start = 18.dp, end = 6.dp),
+                    Modifier.weight(1f).height(40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(pal.chip)
+                        .padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f)) {
                         if (query.isEmpty()) {
-                            Text("Buscar en PocoyiTUBE", color = pal.subtext, fontSize = 15.sp)
+                            Text("Buscar en PocoyiTUBE", color = pal.subtext, fontSize = 16.sp)
                         }
                         BasicTextField(
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = pal.text, fontSize = 15.sp),
+                            textStyle = TextStyle(color = pal.text, fontSize = 16.sp),
                             cursorBrush = SolidColor(YtRed),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
@@ -222,7 +222,7 @@ fun SearchScreen(initialQuery: String) {
                     }
                     if (query.isNotEmpty()) {
                         Box(
-                            Modifier.size(34.dp).pressable(scaleDown = 0.85f) {
+                            Modifier.size(34.dp).ytClickable {
                                 query = ""
                                 submitted = ""
                                 videos.clear()
@@ -245,7 +245,7 @@ fun SearchScreen(initialQuery: String) {
                     items(suggestions, key = { it }) { suggestion ->
                         Row(
                             Modifier.fillMaxWidth()
-                                .pressable(scaleDown = 0.99f) { runSearch(suggestion) }
+                                .ytClickable { runSearch(suggestion) }
                                 .padding(horizontal = 18.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -259,14 +259,13 @@ fun SearchScreen(initialQuery: String) {
                                 modifier = Modifier.weight(1f),
                             )
                             Box(
-                                Modifier.size(34.dp).pressable(scaleDown = 0.85f) {
+                                Modifier.size(34.dp).ytClickable {
                                     query = suggestion
                                 },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(YtIcons.Back, "Completar", tint = pal.subtext,
-                                    modifier = Modifier.size(18.dp)
-                                        .graphicsLayer { rotationZ = 45f },
+                                Icon(YtIcons.ArrowUpRight, "Completar", tint = pal.subtext,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -287,7 +286,7 @@ fun SearchScreen(initialQuery: String) {
                                 )
                                 Box(
                                     Modifier.clip(RoundedCornerShape(16.dp))
-                                        .pressable(scaleDown = 0.94f) {
+                                        .ytClickable {
                                             Prefs.clearSearchHistory(context)
                                             history = emptyList()
                                         }
@@ -300,7 +299,7 @@ fun SearchScreen(initialQuery: String) {
                         items(history, key = { it }) { entry ->
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .pressable(scaleDown = 0.99f) { runSearch(entry) }
+                                    .ytClickable { runSearch(entry) }
                                     .padding(horizontal = 18.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -339,12 +338,12 @@ fun SearchScreen(initialQuery: String) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 140.dp),
                     ) {
                         items(channels, key = { "ch:${it.id}" }) { channel ->
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .pressable(scaleDown = 0.99f) {
+                                    .ytClickable {
                                         nav.openChannel(channel.id)
                                     }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -365,8 +364,12 @@ fun SearchScreen(initialQuery: String) {
                             }
                         }
                         items(videos.take(4), key = { it.id }) { video ->
-                            CompactRow(video, onOpen = { nav.openVideo(it) },
-                                onMenu = { menuVideo = it })
+                            VideoCard(
+                                video = video,
+                                onOpen = { nav.openVideo(it) },
+                                onChannel = { nav.openChannel(it.channelId) },
+                                onMenu = { menuVideo = it },
+                            )
                         }
                         if (shorts.isNotEmpty()) {
                             item(key = "shorts-shelf") {
@@ -374,8 +377,12 @@ fun SearchScreen(initialQuery: String) {
                             }
                         }
                         items(videos.drop(4), key = { it.id }) { video ->
-                            CompactRow(video, onOpen = { nav.openVideo(it) },
-                                onMenu = { menuVideo = it })
+                            VideoCard(
+                                video = video,
+                                onOpen = { nav.openVideo(it) },
+                                onChannel = { nav.openChannel(it.channelId) },
+                                onMenu = { menuVideo = it },
+                            )
                         }
                         if (loadingMore) {
                             item(key = "loading-more") {

@@ -116,7 +116,7 @@ fun LoginScreen() {
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassIconButton(YtIcons.Back, "Atrás", onClick = { nav.back() })
+                YtIconButton(YtIcons.Back, "Atrás", onClick = { nav.back() })
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Iniciar sesión", color = pal.text, fontSize = 19.sp,
@@ -128,10 +128,7 @@ fun LoginScreen() {
             }
 
             Box(
-                Modifier.weight(1f).fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White),
+                Modifier.weight(1f).fillMaxWidth().background(Color.White),
             ) {
                 AndroidView(
                     factory = { ctx ->
@@ -170,7 +167,7 @@ fun LoginScreen() {
                 )
             }
 
-            // Barra inferior de vidrio: estado + Listo.
+            // Barra inferior plana: estado + Listo.
             Column(
                 Modifier.fillMaxWidth().navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -182,7 +179,7 @@ fun LoginScreen() {
                         Modifier.weight(1f).height(50.dp)
                             .clip(RoundedCornerShape(25.dp))
                             .background(pal.subscribeBg)
-                            .pressable(enabled = !busy) {
+                            .ytClickable(enabled = !busy) {
                                 busy = true
                                 status = "Validando tu sesión con YouTube…"
                                 scope.launch {
@@ -213,8 +210,9 @@ fun LoginScreen() {
                     Spacer(Modifier.width(10.dp))
                     Box(
                         Modifier.height(50.dp)
-                            .glass(RoundedCornerShape(25.dp), strong = true)
-                            .pressable { showPaste = !showPaste }
+                            .clip(RoundedCornerShape(25.dp))
+                            .background(pal.chip)
+                            .ytClickable { showPaste = !showPaste }
                             .padding(horizontal = 18.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -233,7 +231,7 @@ fun LoginScreen() {
                     Spacer(Modifier.height(10.dp))
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 110.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(pal.chip)
                             .padding(14.dp),
                     ) {
@@ -252,8 +250,9 @@ fun LoginScreen() {
                     Spacer(Modifier.height(10.dp))
                     Box(
                         Modifier.fillMaxWidth().height(46.dp)
-                            .glass(RoundedCornerShape(23.dp), strong = true)
-                            .pressable(enabled = !busy && pasted.isNotBlank()) {
+                            .clip(RoundedCornerShape(23.dp))
+                            .background(pal.chip)
+                            .ytClickable(enabled = !busy && pasted.isNotBlank()) {
                                 busy = true
                                 status = "Validando la cookie con YouTube…"
                                 scope.launch {

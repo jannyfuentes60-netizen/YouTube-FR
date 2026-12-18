@@ -40,9 +40,14 @@ class DownloadItem(
 
 /**
  * Descargas a Películas/PocoyiTUBE (MediaStore, visibles en la
- * galería). Adaptivo avc1+mp4a se une con MediaMuxer a un MP4;
- * progresivo se copia tal cual. Progreso real por bytes; si algo
- * truena, el item queda en "error" con el motivo, no desaparece.
+ * galería). Adaptivo avc1+mp4a se une con MediaMuxer a un MP4
+ * (mux real, sin recodificar); progresivo se copia tal cual.
+ * Los bytes se bajan en rangos cerrados de 1 MiB encadenados con
+ * UA+Origin+Referer del cliente que resolvió: sin Range o con
+ * Range abierto googlevideo da 403 (probado en vivo), así que
+ * bajar «de corrido» como antes no podía funcionar. Progreso
+ * real por bytes; si algo truena, el item queda en "error" con
+ * el motivo exacto, no desaparece ni se finge éxito.
  */
 object DownloadManager {
     val items = mutableStateListOf<DownloadItem>()
@@ -83,9 +88,27 @@ object DownloadManager {
         item: DownloadItem,
     ) {
         val pick = streams.pick(cap)
-            ?: error("Sin formatos para descargar")
+            ?: error(
+                "Sin formatos para descargar (vía " +
+                    "${streams.clientUsed}, alturas=" +
+                    "${streams.heights()})"
+            )
         val (videoFormat, audioFormat) = pick
-        val ua = StreamResolver.userAgentFor(streams)
+        // El mux MP4 sin recodificar solo es honesto con avc1 +
+        // mp4a. Otro códec (vp9/opus) no se finge: error exacto.
+        if (audioFormat != null &&
+            (!videoFormat.isAvc1 || !audioFormat.isMp4a)
+        ) {
+            error(
+                "No se puede unir sin recodificar: video " +
+                    "itag=${videoFormat.itag} " +
+                    "(${videoFormat.mimeType}) audio " +
+                    "itag=${audioFormat.itag} " +
+                    "(${audioFormat.mimeType}); se necesita " +
+                    "avc1 + mp4a"
+            )
+        }
+        val headers = streams.headers()
         val safeTitle = video.title
             .replace(Regex("[\\\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ").trim()
@@ -101,7 +124,7 @@ object DownloadManager {
         try {
             if (audioFormat == null) {
                 // Progresivo: un solo archivo con sonido.
-                downloadTo(videoFormat.url, ua, tmpOut) { p ->
+                downloadTo(videoFormat, headers, tmpOut) { p ->
                     item.progress = p
                 }
             } else {
@@ -109,13 +132,13 @@ object DownloadManager {
                     (videoFormat.contentLength + audioFormat.contentLength)
                         .takeIf { it > 0 } ?: 1
                 var doneBytes = 0L
-                downloadTo(videoFormat.url, ua, tmpVideo) { p, bytes ->
+                downloadTo(videoFormat, headers, tmpVideo) { p, bytes ->
                     item.progress =
                         ((doneBytes + bytes).toFloat() / totalBytes * 0.95f)
                             .coerceIn(0f, 0.95f)
                 }
                 doneBytes = tmpVideo.length()
-                downloadTo(audioFormat.url, ua, tmpAudio) { _, bytes ->
+                downloadTo(audioFormat, headers, tmpAudio) { _, bytes ->
                     item.progress =
                         ((doneBytes + bytes).toFloat() / totalBytes * 0.95f)
                             .coerceIn(0f, 0.95f)
@@ -128,54 +151,119 @@ object DownloadManager {
             item.progress = 1f
             item.state = "done"
             AppLog.log(context, "descarga ${video.id} lista: $fileName")
+            AppLog.playback(
+                context,
+                "descarga ${video.id} lista ${videoFormat.height}p " +
+                    "itag=${videoFormat.itag} audio " +
+                    "itag=${audioFormat?.itag} vía " +
+                    "${streams.clientUsed} rangos=1MB",
+            )
         } finally {
             tmpVideo.delete(); tmpAudio.delete(); tmpOut.delete()
         }
     }
 
+    /**
+     * Baja un formato en rangos cerrados de 1 MiB encadenados
+     * (bytes=a-b), igual que la reproducción: googlevideo da 403
+     * sin Range o con Range abierto. El total sale del
+     * contentLength del formato o del Content-Range de la
+     * primera respuesta; un HTTP que no sea 206 (o 200 solo si el
+     * archivo entero cabe en el primer rango) es error exacto
+     * con el rango que tronó.
+     */
     private fun downloadTo(
-        url: String,
-        userAgent: String,
+        format: StreamFormat,
+        headers: Map<String, String>,
         dest: File,
         onProgress: (Float, Long) -> Unit,
     ) {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000; readTimeout = 30000
-            setRequestProperty("User-Agent", userAgent)
-        }
-        try {
-            if (conn.responseCode !in 200..299) {
-                error("HTTP ${conn.responseCode} al descargar")
-            }
-            val total = conn.contentLengthLong
-            var done = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(dest).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        done += read
-                        onProgress(
-                            if (total > 0) done.toFloat() / total else 0f,
-                            done,
+        var total = format.contentLength
+        var done = 0L
+        FileOutputStream(dest).use { output ->
+            while (total <= 0L || done < total) {
+                val end = if (total > 0) {
+                    minOf(done + RangeChunks.CHUNK_BYTES, total) - 1
+                } else {
+                    done + RangeChunks.CHUNK_BYTES - 1
+                }
+                val conn = (URL(format.url).openConnection()
+                    as HttpURLConnection).apply {
+                    connectTimeout = 15000; readTimeout = 30000
+                    headers.forEach { (name, value) ->
+                        setRequestProperty(name, value)
+                    }
+                    setRequestProperty("Range", "bytes=$done-$end")
+                }
+                try {
+                    val code = conn.responseCode
+                    if (total <= 0L) {
+                        total = RangeChunks.totalFromContentRange(
+                            conn.getHeaderField("Content-Range")
+                        ) ?: conn.contentLengthLong
+                    }
+                    val wholeFile = code == 200 && done == 0L &&
+                        total in 1..RangeChunks.CHUNK_BYTES
+                    if (code != 206 && !wholeFile) {
+                        error(
+                            "HTTP $code al descargar itag=" +
+                                "${format.itag} rango " +
+                                "bytes=$done-$end"
                         )
                     }
+                    var chunkBytes = 0L
+                    conn.inputStream.use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            chunkBytes += read
+                            onProgress(
+                                if (total > 0) {
+                                    (done + chunkBytes).toFloat() / total
+                                } else {
+                                    0f
+                                },
+                                done + chunkBytes,
+                            )
+                        }
+                    }
+                    if (chunkBytes == 0L) {
+                        if (done > 0L && total <= 0L) break
+                        error(
+                            "La descarga vino vacía en itag=" +
+                                "${format.itag} rango bytes=$done-$end"
+                        )
+                    }
+                    done += chunkBytes
+                    // Respuesta más corta que el rango pedido y
+                    // sin total conocido: era el final del archivo.
+                    if (total <= 0L &&
+                        chunkBytes < RangeChunks.CHUNK_BYTES
+                    ) {
+                        break
+                    }
+                } finally {
+                    conn.disconnect()
                 }
             }
-            if (done == 0L) error("La descarga vino vacía")
-        } finally {
-            conn.disconnect()
+        }
+        if (done == 0L) error("La descarga vino vacía")
+        if (total > 0L && done < total) {
+            error(
+                "Descarga incompleta itag=${format.itag}: " +
+                    "$done de $total bytes"
+            )
         }
     }
 
     private fun downloadTo(
-        url: String,
-        userAgent: String,
+        format: StreamFormat,
+        headers: Map<String, String>,
         dest: File,
         onProgress: (Float) -> Unit,
-    ) = downloadTo(url, userAgent, dest) { p, _ -> onProgress(p) }
+    ) = downloadTo(format, headers, dest) { p, _ -> onProgress(p) }
 
     /** Une video (avc1) + audio (mp4a) en un MP4 sin recodificar. */
     private fun muxMp4(videoFile: File, audioFile: File, outFile: File) {
@@ -202,22 +290,48 @@ object DownloadManager {
             videoExtractor.selectTrack(videoTrack)
             audioExtractor.selectTrack(audioTrack)
             muxer.start()
-            val buffer = ByteBuffer.allocate(1024 * 1024)
+            // Buffer según el max input size real de las pistas
+            // (un keyframe 1080p pasa de 1 MiB y readSampleData
+            // con buffer chico truena o recorta la muestra).
+            val maxInput = listOf(
+                videoExtractor.getTrackFormat(videoTrack),
+                audioExtractor.getTrackFormat(audioTrack),
+            ).maxOf { format ->
+                runCatching {
+                    format.getInteger(
+                        android.media.MediaFormat.KEY_MAX_INPUT_SIZE
+                    )
+                }.getOrDefault(0)
+            }
+            val buffer = ByteBuffer.allocate(
+                maxOf(maxInput, 4 * 1024 * 1024)
+            )
             val info = MediaCodec.BufferInfo()
-            fun copy(extractor: MediaExtractor, outTrack: Int) {
-                while (true) {
-                    val size = extractor.readSampleData(buffer, 0)
-                    if (size < 0) break
-                    info.offset = 0
-                    info.size = size
-                    info.presentationTimeUs = extractor.sampleTime
-                    info.flags = extractor.sampleFlags
-                    muxer.writeSampleData(outTrack, buffer, info)
-                    extractor.advance()
+            fun writeNext(extractor: MediaExtractor, outTrack: Int) {
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) return
+                info.offset = 0
+                info.size = size
+                info.presentationTimeUs = extractor.sampleTime
+                info.flags = extractor.sampleFlags
+                muxer.writeSampleData(outTrack, buffer, info)
+                extractor.advance()
+            }
+            // Intercalado por timestamp: escribir todo el video y
+            // luego todo el audio deja un MP4 que varios
+            // reproductores leen mal o sin sonido al buscar.
+            while (true) {
+                val videoTime = videoExtractor.sampleTime
+                val audioTime = audioExtractor.sampleTime
+                if (videoTime < 0 && audioTime < 0) break
+                if (audioTime < 0 ||
+                    (videoTime >= 0 && videoTime <= audioTime)
+                ) {
+                    writeNext(videoExtractor, outVideo)
+                } else {
+                    writeNext(audioExtractor, outAudio)
                 }
             }
-            copy(videoExtractor, outVideo)
-            copy(audioExtractor, outAudio)
             muxer.stop()
         } finally {
             runCatching { muxer?.release() }

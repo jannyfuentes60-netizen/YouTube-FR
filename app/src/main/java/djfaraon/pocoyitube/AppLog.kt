@@ -17,6 +17,7 @@ import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Log simple + handler global de crash + breadcrumb de arranque.
@@ -39,18 +40,41 @@ object AppLog {
     private var installed = false
 
     private val lock = Any()
+    // Escrituras del log de reproducción fuera del hilo que
+    // llama: onPlayerError/onPlaybackStateChanged corren en Main
+    // y escribir a MediaStore ahí tironea la UI. Breadcrumb y
+    // crash siguen síncronos (tienen que quedar sí o sí).
+    private val playbackWriter = Executors.newSingleThreadExecutor()
     private val stages = mutableListOf<String>()
     private val playbackLines = mutableListOf<String>()
     private var startElapsed = 0L
     /** Uri de MediaStore ya resuelta por archivo (evita re-consultar). */
     private val mediaUris = mutableMapOf<String, Uri>()
 
+    /**
+     * Quita URLs completas y valores de cookies/tokens de
+     * cualquier línea antes de escribirla: el log se manda para
+     * diagnosticar y jamás debe llevar una URL de googlevideo
+     * firmada ni una cookie, aunque un mensaje de error de
+     * Media3/red la traiga pegada.
+     */
+    internal fun sanitize(message: String): String = message
+        .replace(Regex("""https?://\S+"""), "<url>")
+        .replace(
+            Regex(
+                """(?i)(cookie|authorization|sapisid[^=\s]*|""" +
+                    """__Secure-[^=\s]*|SAPISIDHASH)\s*[:=]\s*\S+"""
+            ),
+            "$1=<oculto>",
+        )
+
     fun log(context: Context, message: String) {
-        Log.d(TAG, message)
+        val clean = sanitize(message)
+        Log.d(TAG, clean)
         runCatching {
             val dir = File(context.filesDir, "logs").apply { mkdirs() }
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-            File(dir, "pocoyitube.log").appendText("$stamp $message\n")
+            File(dir, "pocoyitube.log").appendText("$stamp $clean\n")
         }
     }
 
@@ -92,17 +116,26 @@ object AppLog {
      */
     fun playback(context: Context, line: String) {
         val app = context.applicationContext
-        synchronized(lock) {
-            playbackLines += "${stamp()} $line"
+        val clean = sanitize(line)
+        val text = synchronized(lock) {
+            playbackLines += "${stamp()} $clean"
             while (playbackLines.size > 120) playbackLines.removeAt(0)
-            val text = buildString {
+            buildString {
                 appendLine("PocoyiTUBE reproducción v${versionName(app)}")
                 appendLine(Device.describe())
                 playbackLines.forEach { appendLine(it) }
             }
-            Log.d(TAG, "playback: $line")
-            writeExternal(app, PLAYBACK_NAME, text)
-            writeDownloads(app, PLAYBACK_NAME, text)
+        }
+        Log.d(TAG, "playback: $clean")
+        // En orden y fuera de Main: el executor de un hilo
+        // conserva la secuencia de líneas en el archivo.
+        runCatching {
+            playbackWriter.execute {
+                synchronized(lock) {
+                    writeExternal(app, PLAYBACK_NAME, text)
+                    writeDownloads(app, PLAYBACK_NAME, text)
+                }
+            }
         }
     }
 

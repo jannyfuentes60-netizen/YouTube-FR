@@ -79,7 +79,7 @@ class ShortsState {
     val watchInfo = mutableStateMapOf<String, YtWatchInfo>()
 }
 
-/** PlayerView con TextureView para que el vidrio refracte el video. */
+/** PlayerView con TextureView: escala con el arrastre a miniplayer. */
 fun makePlayerView(context: android.content.Context, zoom: Boolean): PlayerView {
     return PlayerView(context).apply {
         useController = false
@@ -102,7 +102,7 @@ fun makePlayerView(context: android.content.Context, zoom: Boolean): PlayerView 
 /**
  * Shorts rehecho como el oficial: VerticalPager pantalla
  * completa con snap, video 9:16 llenando, degradado inferior,
- * rail derecho de vidrio, canal + Suscribirse abajo y progreso
+ * rail derecho oficial, canal + Suscribirse abajo y progreso
  * fino. Reproduce al asentarse la página y precarga el siguiente.
  */
 @Composable
@@ -113,6 +113,7 @@ fun ShortsScreen(state: ShortsState, active: Boolean) {
     val connected = nav.account.connected
     var playToken by remember { mutableIntStateOf(0) }
     var commentsFor by remember { mutableStateOf<YtVideo?>(null) }
+    var menuFor by remember { mutableStateOf<YtVideo?>(null) }
     var comments by remember { mutableStateOf<List<YtComment>>(emptyList()) }
     var commentsLoading by remember { mutableStateOf(false) }
     var commentsError by remember { mutableStateOf<String?>(null) }
@@ -243,7 +244,7 @@ fun ShortsScreen(state: ShortsState, active: Boolean) {
                     Box(
                         Modifier.height(42.dp).clip(RoundedCornerShape(21.dp))
                             .background(Color.White)
-                            .pressable { loadSequence(nav.shortsSeed) }
+                            .ytClickable { loadSequence(nav.shortsSeed) }
                             .padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -319,7 +320,7 @@ fun ShortsScreen(state: ShortsState, active: Boolean) {
             }
         }
 
-        // Encabezado oficial: Shorts + buscar en vidrio.
+        // Encabezado oficial: Shorts + buscar.
         Row(
             Modifier
                 .align(Alignment.TopCenter)
@@ -333,15 +334,34 @@ fun ShortsScreen(state: ShortsState, active: Boolean) {
             Text("Shorts", color = Color.White, fontSize = 20.sp,
                 fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            GlassIconButton(
+            YtIconButton(
                 YtIcons.Search, "Buscar",
                 onClick = { nav.openSearch() },
                 tint = Color.White,
             )
+            YtIconButton(
+                YtIcons.MoreHoriz, "Más opciones",
+                onClick = {
+                    menuFor = state.videos.getOrNull(state.currentIndex)
+                },
+                tint = Color.White,
+            )
         }
 
-        // Comentarios del short en hoja de vidrio, reales.
-        GlassSheet(visible = commentsFor != null, onDismiss = { commentsFor = null }) {
+        VideoMenuSheet(
+            video = menuFor,
+            onDismiss = { menuFor = null },
+            onChannel = { nav.openChannel(it.channelId) },
+            onDownload = { video ->
+                scope.launch {
+                    val error = downloadVideo(context, video)
+                    toast(context, error ?: "Descargando: míralo en Tú → Descargas")
+                }
+            },
+        )
+
+        // Comentarios del short en hoja oficial, reales.
+        YtSheet(visible = commentsFor != null, onDismiss = { commentsFor = null }) {
             val info = commentsFor?.let { state.watchInfo[it.id] }
             Text(
                 "Comentarios" + (info?.commentsCountText?.let { "  $it" } ?: ""),
@@ -483,8 +503,7 @@ private fun ShortPage(
         }
     }
 
-    // Indicador play/pausa: icono se convierte primero (110 ms),
-    // la base de vidrio escala después con retardo.
+    // Indicador play/pausa oficial al tocar.
     var indicatorKey by remember { mutableIntStateOf(0) }
     var indicatorPlaying by remember { mutableStateOf(true) }
     val indicatorScale = remember { Animatable(0.7f) }
@@ -493,7 +512,6 @@ private fun ShortPage(
         if (indicatorKey == 0) return@LaunchedEffect
         indicatorAlpha.snapTo(1f)
         indicatorScale.snapTo(0.7f)
-        delay(120) // el icono ya se convirtió; ahora la base
         indicatorScale.animateTo(
             1.12f,
             spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 300f),
@@ -578,7 +596,7 @@ private fun ShortPage(
                 modifier = Modifier.align(Alignment.Center).size(42.dp),
             )
         }
-        // Indicador central play/pausa de vidrio.
+        // Indicador central play/pausa oficial.
         if (indicatorAlpha.value > 0f) {
             Box(
                 Modifier
@@ -589,12 +607,13 @@ private fun ShortPage(
                         scaleY = indicatorScale.value
                         alpha = indicatorAlpha.value
                     }
-                    .glass(CircleShape, strong = true),
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f)),
                 contentAlignment = Alignment.Center,
             ) {
-                MorphIcon(
+                Icon(
                     if (indicatorPlaying) YtIcons.Play else YtIcons.Pause,
-                    null, Color.White, Modifier.size(38.dp),
+                    null, tint = Color.White, modifier = Modifier.size(38.dp),
                 )
             }
         }
@@ -617,7 +636,7 @@ private fun ShortPage(
             Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 10.dp, bottom = 96.dp),
+                .padding(end = 10.dp, bottom = 72.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -645,7 +664,7 @@ private fun ShortPage(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .pressable(scaleDown = 0.9f) { nav.openChannel(channelId) },
+                    .ytClickable { nav.openChannel(channelId) },
             ) {
                 Avatar(channelAvatar, channelName, 48.dp)
             }
@@ -657,10 +676,10 @@ private fun ShortPage(
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 84.dp, bottom = 92.dp),
+                .padding(start = 14.dp, end = 84.dp, bottom = 68.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.pressable(scaleDown = 0.9f) { nav.openChannel(channelId) }) {
+                Box(Modifier.ytClickable { nav.openChannel(channelId) }) {
                     Avatar(channelAvatar, channelName, 34.dp)
                 }
                 Spacer(Modifier.width(10.dp))
@@ -680,7 +699,7 @@ private fun ShortPage(
                         .clip(RoundedCornerShape(17.dp))
                         .background(if (subscribed) Color.White.copy(alpha = 0.22f)
                         else Color.White)
-                        .pressable(scaleDown = 0.94f, onClick = onSubscribe)
+                        .ytClickable(onClick = onSubscribe)
                         .padding(horizontal = 15.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -705,7 +724,7 @@ private fun ShortPage(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 84.dp)
+                    .padding(bottom = 58.dp)
                     .height(2.5.dp)
                     .background(Color.White.copy(alpha = 0.25f)),
             ) {
@@ -727,14 +746,16 @@ private fun RailButton(
     onClick: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        GlassIconButton(
-            icon = icon,
-            contentDescription = label,
-            onClick = onClick,
-            size = 50.dp,
-            iconSize = 25.dp,
-            tint = Color.White,
-        )
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.35f))
+                .ytClickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             label, color = Color.White, fontSize = 11.5.sp,

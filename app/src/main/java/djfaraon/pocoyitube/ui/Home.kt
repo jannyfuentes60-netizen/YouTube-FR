@@ -10,12 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -31,8 +32,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,7 +43,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Estado de Inicio hoisted en App: volver a la pestaña no recarga. */
+/**
+ * Inicio como el oficial: barra superior plana con logo, chips
+ * de categorías, tarjetas a todo el ancho y estante de Shorts.
+ * Estado hoisted en App: volver a la pestaña no recarga.
+ */
 class HomeState {
     val videos = mutableStateListOf<YtVideo>()
     val shorts = mutableStateListOf<YtVideo>()
@@ -206,103 +209,101 @@ fun HomeScreen(state: HomeState) {
     }
 
     Box(Modifier.fillMaxSize().background(pal.bg)) {
-        PullToRefreshBox(
-            isRefreshing = state.refreshing,
-            onRefresh = { refresh() },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            when {
-                state.loading && state.videos.isEmpty() -> LoadingState()
-                state.error != null && state.videos.isEmpty() ->
-                    ErrorState(state.error!!, onRetry = { refresh() })
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 128.dp, bottom = 118.dp),
+        Column(Modifier.fillMaxSize()) {
+            // Barra superior plana oficial: logo, buscar, avatar.
+            OfficialTopBar {
+                YtIconButton(
+                    YtIcons.Search, "Buscar",
+                    onClick = { nav.openSearch() },
+                )
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .ytClickable { nav.tab = Tab.You },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (state.fallback && !connected) {
-                        item(key = "login-banner") {
-                            LoginBanner { nav.openLogin() }
-                        }
-                    }
-                    itemsIndexed(state.videos, key = { _, v -> v.id }) { index, video ->
-                        VideoCard(
-                            video = video,
-                            onOpen = { nav.openVideo(it) },
-                            onChannel = { nav.openChannel(it.channelId) },
-                            onMenu = { menuVideo = it },
+                    val account = nav.account
+                    if (account.connected && !account.photoUrl.isNullOrBlank()) {
+                        Avatar(account.photoUrl, account.name ?: "Tú", 28.dp)
+                    } else {
+                        Icon(
+                            YtIcons.Person, "Tú", tint = pal.text,
+                            modifier = Modifier.size(26.dp),
                         )
-                        // Estante de Shorts entre videos, como el oficial.
-                        if (index == 3 && state.shorts.isNotEmpty()) {
-                            ShortsShelf(state.shorts, onOpen = { nav.openShort(it) })
-                            Spacer(Modifier.height(12.dp))
-                        }
                     }
-                    if (state.videos.isNotEmpty() && state.shorts.isNotEmpty() &&
-                        state.videos.size <= 3
+                }
+            }
+            // Chips oficiales sobre fondo sólido, con divisor.
+            Column(Modifier.fillMaxWidth().background(pal.bg)) {
+                ChipsRow(
+                    chips = state.chips.ifEmpty { DefaultChips },
+                    selected = state.selectedChip,
+                    onSelect = { chip ->
+                        if (chip != state.selectedChip) {
+                            state.selectedChip = chip
+                            state.videos.clear()
+                            state.shorts.clear()
+                            state.continuation = null
+                            refresh()
+                        }
+                    },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                Box(Modifier.fillMaxWidth().height(1.dp).background(pal.divider))
+            }
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = { refresh() },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                when {
+                    state.loading && state.videos.isEmpty() -> LoadingState()
+                    state.error != null && state.videos.isEmpty() ->
+                        ErrorState(state.error!!, onRetry = { refresh() })
+                    else -> LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 140.dp),
                     ) {
-                        item(key = "shorts-shelf-end") {
-                            ShortsShelf(state.shorts, onOpen = { nav.openShort(it) })
+                        if (state.fallback && !connected) {
+                            item(key = "login-banner") {
+                                LoginBanner { nav.openLogin() }
+                            }
                         }
-                    }
-                    if (state.loadingMore) {
-                        item(key = "loading-more") {
-                            Box(
-                                Modifier.fillMaxWidth().padding(20.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("Cargando más…", color = pal.subtext, fontSize = 13.sp)
+                        itemsIndexed(state.videos, key = { _, v -> v.id }) { index, video ->
+                            VideoCard(
+                                video = video,
+                                onOpen = { nav.openVideo(it) },
+                                onChannel = { nav.openChannel(it.channelId) },
+                                onMenu = { menuVideo = it },
+                            )
+                            // Estante de Shorts entre videos, como el oficial.
+                            if (index == 3 && state.shorts.isNotEmpty()) {
+                                ShortsShelf(state.shorts, onOpen = { nav.openShort(it) })
+                                Spacer(Modifier.height(12.dp))
+                            }
+                        }
+                        if (state.videos.isNotEmpty() && state.shorts.isNotEmpty() &&
+                            state.videos.size <= 3
+                        ) {
+                            item(key = "shorts-shelf-end") {
+                                ShortsShelf(state.shorts, onOpen = { nav.openShort(it) })
+                            }
+                        }
+                        if (state.loadingMore) {
+                            item(key = "loading-more") {
+                                Box(
+                                    Modifier.fillMaxWidth().padding(20.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("Cargando más…", color = pal.subtext, fontSize = 13.sp)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-
-        // Barra superior flotante de vidrio + chips oficiales.
-        Column(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(pal.bg.copy(alpha = 0.96f), pal.bg.copy(alpha = 0.82f),
-                            Color.Transparent),
-                    )
-                )
-                .statusBarsPadding()
-                .padding(top = 8.dp, bottom = 14.dp),
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .height(56.dp)
-                    .glass(RoundedCornerShape(28.dp))
-                    .padding(start = 18.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PocoyiLogo(Modifier.weight(1f))
-                GlassIconButton(
-                    YtIcons.Search, "Buscar",
-                    onClick = { nav.openSearch() },
-                    size = 40.dp,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            ChipsRow(
-                chips = state.chips.ifEmpty { DefaultChips },
-                selected = state.selectedChip,
-                onSelect = { chip ->
-                    if (chip != state.selectedChip) {
-                        state.selectedChip = chip
-                        state.videos.clear()
-                        state.shorts.clear()
-                        state.continuation = null
-                        refresh()
-                    }
-                },
-            )
         }
 
         VideoMenuSheet(
@@ -329,7 +330,7 @@ private fun LoginBanner(onLogin: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(pal.surface)
             .padding(18.dp),
     ) {
@@ -348,7 +349,7 @@ private fun LoginBanner(onLogin: () -> Unit) {
                 .height(38.dp)
                 .clip(RoundedCornerShape(19.dp))
                 .background(pal.subscribeBg)
-                .pressable(onClick = onLogin)
+                .ytClickable(onClick = onLogin)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
